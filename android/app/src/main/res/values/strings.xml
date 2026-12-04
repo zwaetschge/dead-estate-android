@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dead Estate</string>
+    <string name="launcher_title">DEAD ESTATE</string>
+    <string name="launcher_subtitle_lazy">On-Device Lazy JIT (Cranelift ARM64) · Clean-Room Edition v%1$s</string>
+    <string name="launcher_subtitle_aot">Static Recompilation (AOT) for Android · v%1$s</string>
+    <string name="btn_play">Play</string>
+    <string name="btn_pick_folder">Select Folder</string>
+    <string name="btn_pick_pack">Select ZIP Pack</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="chk_full_res">Full display resolution (sharper; otherwise max. %1$d px wide)</string>
+    <string name="chk_autofire">Right stick auto-fire (twin-stick shooting)</string>
+    <string name="status_found_imported">imported</string>
+    <string name="status_found_hub">from Plum Hub</string>
+    <string name="status_ready_jit_cached">Game data ready (%1$s) · JIT cache: %2$.1f MB.</string>
+    <string name="status_ready_jit_cold">Game data ready (%1$s) · JIT cache builds on first launch.</string>
+    <string name="status_ready_aot">Game data ready (%1$s).</string>
+    <string name="status_missing">No game data imported yet. Please import your PC copy.</string>
+    <string name="help_text">Requires your own legal PC copy of Dead Estate (Dead Estate.exe, data.win, audiogroup1.dat, audiogroup2.dat; ~500–800 MB). Choose your PC folder via \"Select Folder\", copy it via USB to\n%1$s\nor place a ZIP data pack in\n%2$s\n(unpacked automatically on next launch) or open it via \"Select ZIP Pack\".\n\nSaves &amp; settings: %3$s</string>
+    <string name="import_scanning">Scanning selected folder…</string>
+    <string name="import_unpacking">Unpacking %1$s…</string>
+    <string name="import_checking_zip">Inspecting ZIP archive…</string>
+    <string name="import_progress">%1$s (%2$.0f / %3$.0f MB, %4$.1f MB/s)</string>
+    <string name="import_cancelled">Import cancelled.</string>
+    <string name="import_missing_exe">Dead Estate.exe was not found in this folder. Please pick your PC Dead Estate folder.</string>
+    <string name="import_missing_data">data.win was not found in this folder. Please pick the complete PC Dead Estate folder.</string>
+    <string name="import_not_x64">Dead Estate.exe is not a valid 64-bit Windows executable.</string>
+    <string name="import_no_space">Not enough free storage: %1$.2f GB needed, %2$.2f GB free.</string>
+    <string name="import_done">Import complete: %1$d files, %2$.2f GB.</string>
+    <string name="import_failed">Import failed: %1$s</string>
+    <string name="import_zip_open_failed">Could not open ZIP file: %1$s</string>
+    <string name="import_zip_too_small">File is too small to be a valid ZIP archive.</string>
+    <string name="import_zip_no_cd">No ZIP directory found in file.</string>
+    <string name="import_zip_eof">Unexpected end of ZIP file.</string>
+    <string name="import_zip_no_exe">The ZIP archive does not contain Dead Estate.exe.</string>
+    <string name="import_zip_bad_method">Unsupported ZIP compression method %1$d for %2$s.</string>
+    <string name="import_zip_done">Unpacked: %1$d files, %2$.2f GB.</string>
+    <string name="import_zip_failed">Unpack failed: %1$s</string>
+    <string name="pad_show">Pad</string>
+    <string name="pad_hide">Pad ✕</string>
+    <string name="pad_fire">FIRE</string>
+    <string name="pad_jump">JUMP</string>
+    <string name="pad_swap">SWAP</string>
+    <string name="pad_act">USE</string>
+    <string name="pad_map">MAP</string>
+    <string name="pad_pause">MENU</string>
+</resources>

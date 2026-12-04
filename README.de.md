@@ -1,0 +1,50 @@
+# Dead Estate — Android (`arm64-v8a`)
+
+> **English:** [README.md](README.md)
+
+Ein inoffizieller Clean-Room-Android-Port (`arm64-v8a`) mit On-Device-Lazy-JIT für die PC-Version von ***Dead Estate*** (Milkbar Lads / 2 Left Thumbs, GameMaker Studio 2 Win64, v`1.7.8`).
+
+> [!IMPORTANT]
+> **Bring Your Own Game (BYOG):** Dieses Repository und die **Lazy-JIT**-APK enthalten **keinerlei urheberrechtlich geschützte Spieldateien, Assets oder Spielcode**. Du benötigst deine eigene legale PC-Version von *Dead Estate* und importierst deren Dateien (`Dead Estate.exe`, `data.win`, `audiogroup1.dat`, `audiogroup2.dat`) direkt auf deinem Android-Gerät.
+
+<p align="center">
+  <img src="docs/shot_main_menu.jpg" alt="Dead Estate Hauptmenü (v1.7.8)" width="48%" />
+  <img src="docs/shot_char_select.jpg" alt="Dead Estate Charakterauswahl (Jeff)" width="48%" />
+</p>
+<p align="center">
+  <img src="docs/shot_gameplay_hud.jpg" alt="Dead Estate Gameplay mit nativem XInput-HUD" width="48%" />
+  <img src="docs/shot_gameplay_combat.jpg" alt="Dead Estate Live-Gameplay & zerstörbare Objekte" width="48%" />
+</p>
+
+---
+
+## Schnellstart
+
+1. Installiere **`DeadEstate-Android-Lazy-0.1.0.apk`** auf einem Android-10+-Gerät (`arm64-v8a`, Vulkan 1.1+).
+2. Öffne **Dead Estate** (der Launcher folgt automatisch der Android-Systemsprache: Deutsch oder Englisch) und importiere deinen PC-Ordner von *Dead Estate* (`Dead Estate.exe`, `data.win`, `audiogroup1.dat`, `audiogroup2.dat`, ca. 500–800 MB) über **Ordner wählen**, **Datenpaket (ZIP)** oder USB-Kopie nach:
+   ```text
+   Android/data/ch.plum.deadestate/files/game/
+   ```
+3. Tippe auf **Spielen**. Beim ersten Start kompiliert der Cranelift-ARM64-JIT die benötigten x86-64-Funktionen in einen dauerhaften Cache (`files/user/jit_cache/`). Alle weiteren Starts laden den Cache nahezu verzögerungsfrei.
+
+---
+
+## Steuerung & Features
+
+- **Grafik**: Direct3D 11 → DXVK Native 1.9.2b → Vulkan (`ANativeWindow`), gestochen scharfe Pixel-Art mit automatischer Mobil-GPU-Konfiguration (`d3d11.disableMsaa = True`, `d3d11.relaxedBarriers = True`).
+- **Audio**: GameMaker Studio 2 OpenAL Soft → WASAPI → SDL3-Stereo-Audio ohne Aussetzer (`0 of 1000 blocks short`).
+- **Twin-Stick-Steuerung**:
+  - **Hardware-Controller**: Bluetooth-/USB-Gamepads direkt über SDL3 → XInput mit voller 360°-Zielsteuerung.
+  - **On-Screen-Twin-Stick-Overlay**: Linker Stick zum Bewegen, rechter Stick zum Zielen mit optionalem Auto-Feuer (`RT` ab 35 % Ausschlag), eigene Tasten für Feuer/Sprung/Waffenwechsel/Aktion/Karte/Menü sowie Steuerkreuz für Menüs.
+- **Spielstände**: Werden unter `Android/data/ch.plum.deadestate/files/user/C/Users/Player/AppData/Local/Dead_Estate/` gespeichert.
+
+## Selbst bauen
+
+```sh
+./build.sh --lazy
+# Ausgabe: out/DeadEstate-Android-Lazy-0.1.0.apk
+```
+
+## Lizenz & Rechtliches
+
+Der Code in diesem Repository steht unter der **MIT-Lizenz** ([LICENSE](LICENSE)). Drittanbieter-Komponenten sind in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) aufgeführt. *Dead Estate* ist © Milkbar Lads / 2 Left Thumbs.

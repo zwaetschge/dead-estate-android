@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dead Estate</string>
+    <string name="launcher_title">DEAD ESTATE</string>
+    <string name="launcher_subtitle_lazy">On-Device Lazy JIT (Cranelift ARM64) · Clean-Room Edition v%1$s</string>
+    <string name="launcher_subtitle_aot">Statische Rekompilierung (AOT) für Android · v%1$s</string>
+    <string name="btn_play">Spielen</string>
+    <string name="btn_pick_folder">Ordner wählen</string>
+    <string name="btn_pick_pack">Datenpaket (ZIP)</string>
+    <string name="btn_cancel">Abbrechen</string>
+    <string name="chk_full_res">Volle Bildschirmauflösung (schärfer; sonst max. %1$d px Breite)</string>
+    <string name="chk_autofire">Rechter Stick schießt automatisch (Twin-Stick)</string>
+    <string name="status_found_imported">importiert</string>
+    <string name="status_found_hub">von Plum Hub</string>
+    <string name="status_ready_jit_cached">Spieldaten bereit (%1$s) · JIT-Cache: %2$.1f MB.</string>
+    <string name="status_ready_jit_cold">Spieldaten bereit (%1$s) · JIT-Cache wird beim ersten Start aufgebaut.</string>
+    <string name="status_ready_aot">Spieldaten bereit (%1$s).</string>
+    <string name="status_missing">Noch keine Spieldaten. Bitte deine PC-Version importieren.</string>
+    <string name="help_text">Benötigt wird der Ordner deiner eigenen PC-Installation von Dead Estate (Dead Estate.exe, data.win, audiogroup1.dat, audiogroup2.dat; ca. 500–800 MB). Entweder über „Ordner wählen“ den Spielordner wählen, ihn per USB nach\n%1$s\nkopieren, oder ein ZIP-Datenpaket in\n%2$s\nablegen (wird beim nächsten Öffnen automatisch entpackt) bzw. über „Datenpaket (ZIP)“ öffnen.\n\nSpielstände und Einstellungen: %3$s</string>
+    <string name="import_scanning">Durchsuche gewählten Ordner…</string>
+    <string name="import_unpacking">Entpacke %1$s…</string>
+    <string name="import_checking_zip">Prüfe ZIP-Archiv…</string>
+    <string name="import_progress">%1$s (%2$.0f / %3$.0f MB, %4$.1f MB/s)</string>
+    <string name="import_cancelled">Import abgebrochen.</string>
+    <string name="import_missing_exe">In diesem Ordner fehlt Dead Estate.exe. Bitte den PC-Installationsordner wählen.</string>
+    <string name="import_missing_data">In diesem Ordner fehlt data.win. Bitte den vollständigen PC-Spielordner wählen.</string>
+    <string name="import_not_x64">Dead Estate.exe ist keine gültige 64-Bit-Windows-Programmdatei.</string>
+    <string name="import_no_space">Zu wenig freier Speicher: %1$.2f GB nötig, %2$.2f GB frei.</string>
+    <string name="import_done">Import fertig: %1$d Dateien, %2$.2f GB.</string>
+    <string name="import_failed">Import fehlgeschlagen: %1$s</string>
+    <string name="import_zip_open_failed">ZIP-Datei konnte nicht geöffnet werden: %1$s</string>
+    <string name="import_zip_too_small">Datei ist zu klein für ein gültiges ZIP-Archiv.</string>
+    <string name="import_zip_no_cd">Kein ZIP-Inhaltsverzeichnis gefunden.</string>
+    <string name="import_zip_eof">Unerwartetes Dateiende im ZIP-Archiv.</string>
+    <string name="import_zip_no_exe">Im ZIP-Archiv fehlt Dead Estate.exe.</string>
+    <string name="import_zip_bad_method">Nicht unterstützte ZIP-Kompression (%1$d) bei %2$s.</string>
+    <string name="import_zip_done">Entpackt: %1$d Dateien, %2$.2f GB.</string>
+    <string name="import_zip_failed">Entpacken fehlgeschlagen: %1$s</string>
+    <string name="pad_show">Pad</string>
+    <string name="pad_hide">Pad ✕</string>
+    <string name="pad_fire">FEUER</string>
+    <string name="pad_jump">SPRUNG</string>
+    <string name="pad_swap">WAFFE</string>
+    <string name="pad_act">AKTION</string>
+    <string name="pad_map">KARTE</string>
+    <string name="pad_pause">MENÜ</string>
+</resources>
