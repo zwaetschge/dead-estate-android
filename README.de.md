@@ -20,7 +20,7 @@ Ein inoffizieller Clean-Room-Android-Port (`arm64-v8a`) mit On-Device-Lazy-JIT f
 
 ## Schnellstart
 
-1. Installiere **`DeadEstate-Android-Lazy-0.1.0.apk`** auf einem Android-10+-Gerät (`arm64-v8a`, Vulkan 1.1+).
+1. Lade **`DeadEstate-Android-Lazy-0.1.0.apk`** (~3,8 MiB) von [**GitHub Releases**](https://github.com/zwaetschge/dead-estate-android/releases/latest) herunter und installiere sie auf einem Android-10+-Gerät (`arm64-v8a`, Vulkan 1.1+).
 2. Öffne **Dead Estate** (der Launcher folgt automatisch der Android-Systemsprache: Deutsch oder Englisch) und importiere deinen PC-Ordner von *Dead Estate* (`Dead Estate.exe`, `data.win`, `audiogroup1.dat`, `audiogroup2.dat`, ca. 500–800 MB) über **Ordner wählen**, **Datenpaket (ZIP)** oder USB-Kopie nach:
    ```text
    Android/data/ch.plum.deadestate/files/game/

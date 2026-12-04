@@ -20,7 +20,7 @@ An unofficial, clean-room Android (`arm64-v8a`) compatibility runtime & Lazy JIT
 
 ## Quick Start
 
-1. Install **`DeadEstate-Android-Lazy-0.1.0.apk`** on an Android 10+ (`arm64-v8a`, Vulkan 1.1+) device.
+1. Download **`DeadEstate-Android-Lazy-0.1.0.apk`** (~3.8 MiB) from [**GitHub Releases**](https://github.com/zwaetschge/dead-estate-android/releases/latest) and install it on an Android 10+ (`arm64-v8a`, Vulkan 1.1+) device.
 2. Open **Dead Estate** (launcher automatically follows your Android system language: English or German) and import your legally owned PC folder of *Dead Estate* (`Dead Estate.exe`, `data.win`, `audiogroup1.dat`, `audiogroup2.dat`, ~500–800 MB) using **Select Folder**, **Select ZIP Pack**, or USB copy into:
    ```text
    Android/data/ch.plum.deadestate/files/game/
