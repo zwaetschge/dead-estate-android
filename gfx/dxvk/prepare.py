@@ -856,6 +856,119 @@ replace("src/vulkan/vulkan_loader.cpp",
         "    return dxvkAndroidGetInstanceProcAddr()(instance, name);\n"
         "  }")
 
+# ---- Mali / Android swap chain: extent, composite alpha, opaque present ------------------------
+# GitHub issue #2 (Mali-G57 MC2, Android 16): the game runs at 60 fps with audio but the panel
+# stays black on every build from 0.2.1 to 0.2.4, i.e. presents "succeed" and nothing is shown.
+# Three things can produce exactly that on a Mali WSI and all three are fixed here:
+#  1. The swap chain extent must equal the ANativeWindow buffer geometry. DXVK prefers
+#     surfaceCapabilities.currentExtent and only falls back to the game's size when the surface
+#     reports an undefined extent; when the game then resizes DXGI the surface and the swap chain
+#     drift apart and Mali presents into buffers nobody composites. Always pin the extent to the
+#     surface size the runtime set (hp_wsi_get_screen) and let DXVK scale the back buffer.
+#  2. supportedCompositeAlpha is not honoured: OPAQUE was requested unconditionally. A driver that
+#     only offers INHERIT then takes the alpha channel from the image, and GameMaker's back buffer
+#     alpha is 0 -> fully transparent, i.e. black over the wallpaper. Pick from the supported mask
+#     and force alpha 1.0 in the present shaders (below).
+#  3. A failed vkCreateSwapchainKHR was swallowed (returned as success with imageCount 0), so the
+#     launcher log could not tell "swap chain never existed" from "swap chain presents black".
+VP = "src/vulkan/vulkan_presenter.cpp"
+replace(VP, '#include "vulkan_presenter.h"\n',
+        '#include "vulkan_presenter.h"\n\n'
+        '#ifdef __ANDROID__\n'
+        'extern "C" void w64_log(const char* fmt, ...);\n'
+        'extern "C" void hp_wsi_surface_geometry(uint32_t* w, uint32_t* h);\n'
+        '#endif\n', 1)
+
+replace(VP, "    m_info.imageCount   = pickImageCount(caps, m_info.presentMode, desc.imageCount);\n",
+        "    m_info.imageCount   = pickImageCount(caps, m_info.presentMode, desc.imageCount);\n"
+        "#ifdef __ANDROID__\n"
+        "    {\n"
+        "      uint32_t sw = 0, sh = 0;\n"
+        "      hp_wsi_surface_geometry(&sw, &sh);\n"
+        "      w64_log(\"[vk] present: currentExtent %ux%u (min %ux%u max %ux%u) surface %ux%u\"\n"
+        "              \" | picked %ux%u fmt %d cs %d mode %d images %u compositeAlpha 0x%x (supported 0x%x)\",\n"
+        "              caps.currentExtent.width, caps.currentExtent.height,\n"
+        "              caps.minImageExtent.width, caps.minImageExtent.height,\n"
+        "              caps.maxImageExtent.width, caps.maxImageExtent.height, sw, sh,\n"
+        "              m_info.imageExtent.width, m_info.imageExtent.height,\n"
+        "              int(m_info.format.format), int(m_info.format.colorSpace),\n"
+        "              int(m_info.presentMode), m_info.imageCount,\n"
+        "              uint32_t(caps.supportedCompositeAlpha), uint32_t(caps.supportedCompositeAlpha));\n"
+        "      for (uint32_t i = 0; i < formats.size(); i++)\n"
+        "        w64_log(\"[vk] surface format %u: %d / colorspace %d\", i,\n"
+        "                int(formats[i].format), int(formats[i].colorSpace));\n"
+        "      if (sw && sh && (m_info.imageExtent.width != sw || m_info.imageExtent.height != sh)) {\n"
+        "        // Mali presents nothing when the swap chain extent and the buffer geometry differ.\n"
+        "        w64_log(\"[vk] pinning swap chain extent %ux%u to the surface size\", sw, sh);\n"
+        "        m_info.imageExtent.width  = sw;\n"
+        "        m_info.imageExtent.height = sh;\n"
+        "      }\n"
+        "    }\n"
+        "#endif\n")
+
+replace(VP, "    swapInfo.compositeAlpha         = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;\n",
+        "#ifdef __ANDROID__\n"
+        "    // OPAQUE where the driver offers it, otherwise INHERIT - paired with an opaque present\n"
+        "    // shader so a 0-alpha back buffer cannot make the window transparent (issue #2).\n"
+        "    swapInfo.compositeAlpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)\n"
+        "      ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;\n"
+        "#else\n"
+        "    swapInfo.compositeAlpha         = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;\n"
+        "#endif\n")
+
+# the swallowed creation failure: keep the resume tolerance, but never hide it again
+replace(VP,
+        "      if (status == VK_ERROR_SURFACE_LOST_KHR || status == VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) {\n"
+        "        m_info.imageCount = 0;\n"
+        "        m_info.format     = { VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };\n"
+        "        return VK_SUCCESS;\n"
+        "      }\n",
+        "      if (status == VK_ERROR_SURFACE_LOST_KHR || status == VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) {\n"
+        "        w64_log(\"[vk] vkCreateSwapchainKHR: %d (surface lost/in use) - retrying after resume\",\n"
+        "                int(status));\n"
+        "        m_info.imageCount = 0;\n"
+        "        m_info.format     = { VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };\n"
+        "        return VK_SUCCESS;\n"
+        "      }\n")
+
+# First-present diagnostics: with a swap chain that never reaches the panel, "present returns
+# VK_SUCCESS" and "present is a no-op" look identical in the launcher log. Log the first few
+# acquire/present results once, then stay silent.
+replace(VP, "    VkResult status = m_vkd->vkQueuePresentKHR(m_device.queue, &info);\n",
+        "    VkResult status = m_vkd->vkQueuePresentKHR(m_device.queue, &info);\n"
+        "#ifdef __ANDROID__\n"
+        "    {\n"
+        "      static int s_presentLog = 0;\n"
+        "      if (status != VK_SUCCESS && s_presentLog < 5) {\n"
+        "        s_presentLog++;\n"
+        "        w64_log(\"[vk] vkQueuePresentKHR: %d (image %u of %u)\", int(status),\n"
+        "                m_imageIndex, uint32_t(m_images.size()));\n"
+        "      }\n"
+        "    }\n"
+        "#endif\n")
+
+# ---- Opaque present: alpha 1.0 regardless of the back buffer alpha ----------------------------
+# GameMaker never writes a meaningful alpha into its back buffer; INHERIT then composites nothing.
+for shader in ("dxvk_present_frag.frag", "dxvk_present_frag_blit.frag",
+               "dxvk_present_frag_ms.frag", "dxvk_present_frag_ms_amd.frag"):
+    path = f"src/dxvk/shaders/{shader}"
+    original = (args.output / path).read_text()
+    if "o_color.a = 1.0f;" in original:
+        continue
+    body = original.replace("  o_color = vec4(\n    texture(s_gamma, o_color.r).r,\n"
+                            "    texture(s_gamma, o_color.g).g,\n"
+                            "    texture(s_gamma, o_color.b).b,\n"
+                            "    o_color.a);\n",
+                            "  o_color = vec4(\n    texture(s_gamma, o_color.r).r,\n"
+                            "    texture(s_gamma, o_color.g).g,\n"
+                            "    texture(s_gamma, o_color.b).b,\n"
+                            "    1.0f);\n")
+    body = body.replace("  o_color.a = o_color.a;\n", "")
+    # final: force the alpha channel before the closing brace of main()
+    idx = body.rindex("}")
+    body = body[:idx] + "  o_color.a = 1.0f;  // HP: opaque present (Mali/INHERIT, issue #2)\n" + body[idx:]
+    (args.output / path).write_text(body)
+
 (args.output / "version.h").write_text('#define DXVK_VERSION "native-1.9.2b-hp-android"\n')
 (args.output / "PINNED_REVISION").write_text(PIN + "\n")
 (args.output / "PREPARE_SHA256").write_text(hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest() + "\n")

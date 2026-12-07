@@ -83,7 +83,19 @@ int hp_wsi_has_window(void) { std::lock_guard<std::mutex> l(g_mu); return g_wind
 void hp_wsi_set_screen(uint32_t w, uint32_t h) {
     std::lock_guard<std::mutex> l(g_mu);
     g_screen_w = w; g_screen_h = h; g_screen_fixed = true;
-    if (g_window) ANativeWindow_setBuffersGeometry(g_window, (int32_t)w, (int32_t)h, 0);
+    if (g_window && ANativeWindow_setBuffersGeometry(g_window, (int32_t)w, (int32_t)h, 0) == 0) {
+        g_buf_w = w; g_buf_h = h;
+    }
+}
+
+/* Current ANativeWindow buffer geometry: the size a VkSwapchainKHR must have on Android.
+   Falls back to the render size before the first surface exists. */
+void hp_wsi_surface_geometry(uint32_t* w, uint32_t* h) {
+    std::lock_guard<std::mutex> l(g_mu);
+    uint32_t bw = g_buf_w, bh = g_buf_h;
+    if (!bw || !bh) { bw = g_screen_w; bh = g_screen_h; }
+    if (w) *w = bw;
+    if (h) *h = bh;
 }
 void* hp_wsi_set_window(ANativeWindow* window) {
     {
@@ -91,8 +103,14 @@ void* hp_wsi_set_window(ANativeWindow* window) {
         if (window == g_window) return g_handle;
         if (window) {
             ANativeWindow_acquire(window);
-            if (g_screen_fixed) ANativeWindow_setBuffersGeometry(window, (int32_t)g_screen_w, (int32_t)g_screen_h, 0);
-            else { g_screen_w = (uint32_t)ANativeWindow_getWidth(window); g_screen_h = (uint32_t)ANativeWindow_getHeight(window); }
+            if (g_screen_fixed) {
+                ANativeWindow_setBuffersGeometry(window, (int32_t)g_screen_w, (int32_t)g_screen_h, 0);
+                g_buf_w = g_screen_w; g_buf_h = g_screen_h;
+            } else {
+                g_screen_w = (uint32_t)ANativeWindow_getWidth(window);
+                g_screen_h = (uint32_t)ANativeWindow_getHeight(window);
+                g_buf_w = g_screen_w; g_buf_h = g_screen_h;
+            }
         }
         if (g_window) ANativeWindow_release(g_window);
         g_window = window;

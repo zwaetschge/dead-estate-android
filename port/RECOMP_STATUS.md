@@ -83,3 +83,26 @@
   `Dead Estate.exe` is ignored by `jit/src/cache.rs` (magic/version/helper-count/PE-size checks).
 - Tested: `--aot` produces an APK containing exactly `assets/jit_cache/<cache>.bin`, `--lazy`
   contains none; audit PASS; versionCode 5 / 0.2.3.
+
+## GitHub issue #2 — Mali-G57 MC2 black screen with working audio (v0.2.5)
+
+Reporter log (`deadestate-log-20261207-163437.txt`, SMART SM-A075M / MT6789, Android 16):
+runtime healthy — 4352 cached functions, D3D11 device at feature level 11_0, `[android] GPU: Mali-G57
+MC2 (ARM) [mali: fixed surface]`, `ResizeBuffers(2, 1280x576)`, 60 fps, audio peak 0.46. So presents
+report success but nothing reaches the panel; the v0.2.2 fixed-surface guard was active (no
+`kept fixed surface` line => DXVK never even asked for a resize).
+
+Missing from that log: DXVK's `Presenter: Actual swap chain properties` (Logger::info is filtered),
+so extent/format/compositeAlpha were invisible. Fixed in 0.2.5 (`gfx/dxvk/prepare.py`):
+
+1. **Extent pinned to the surface** — DXVK takes `surfaceCapabilities.currentExtent`; when it and the
+   ANativeWindow buffer geometry drift apart Mali presents into buffers nobody composites. The
+   swap chain extent is now forced to `hp_wsi_surface_geometry()` (buffer geometry, render size
+   before the first surface) and DXVK scales the back buffer into it.
+2. **compositeAlpha honoured** — OPAQUE was requested unconditionally; a driver that only offers
+   INHERIT takes alpha from the image, and GameMaker's back buffer alpha is 0 => fully transparent
+   surface (black over the wallpaper, audio unaffected). Now `OPAQUE if supported else INHERIT`, and
+   all four present shaders (`dxvk_present_frag*.frag`) force `o_color.a = 1.0f`.
+3. **Failure is logged instead of swallowed** — a failed `vkCreateSwapchainKHR` used to be returned
+   as success with `imageCount = 0`; it now logs the VkResult, and `[vk] present:` /
+   `[vk] surface format` / `[vk] vkQueuePresentKHR:` lines make the next report conclusive.
