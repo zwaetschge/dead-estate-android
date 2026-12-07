@@ -63,6 +63,8 @@ void* hp_wsi_window_handle(void) { std::lock_guard<std::mutex> l(g_mu); return g
 // The Vulkan driver DXVK talks to: the linked system loader by default, or a driver .so the
 // launcher imported. runtime/src/vk_driver.c owns and sets the pointer; this is the typed
 // accessor DXVK's patched vulkan_loader.cpp and the surface creation below call.
+extern "C" int ds_vk_is_mali(void);            // runtime/src/vk_driver.c: Vulkan vendor probe
+void w64_log(const char* fmt, ...);             // runtime log + logcat
 extern "C" void* dxvkAndroidGetInstanceProcAddrRaw(void);
 extern "C" PFN_vkGetInstanceProcAddr dxvkAndroidGetInstanceProcAddr(void) {
     auto entry = dxvkAndroidGetInstanceProcAddrRaw();
@@ -242,7 +244,24 @@ void getWindowSize(HWND window, uint32_t* w, uint32_t* h) {
 void resizeWindow(HWND window, DxvkWindowState*, uint32_t w, uint32_t h) {
     std::lock_guard<std::mutex> l(g_mu);
 #ifdef __ANDROID__
-    if (g_window && window && ANativeWindow_setBuffersGeometry(g_window, (int32_t)w, (int32_t)h, 0) == 0) { g_buf_w = w; g_buf_h = h; }
+    // Mali (ARM vendor) goes black on a resize: changing the ANativeWindow buffer geometry while
+    // the swap chain is presenting leaves the compositor reading buffers of the previous size -
+    // frames are still presented (dxgi reports 50+ fps) but nothing reaches the panel
+    // (GitHub issue #1). Keep the geometry SDL/the launcher set and let DXVK scale the game's
+    // back buffer into the surface instead, which is what a normal Android game does.
+    if (ds_vk_is_mali() && g_screen_fixed) {
+        static bool logged = false;
+        if (!logged) {
+            logged = true;
+            w64_log("[android] kept fixed surface %ux%u (mali: ignoring game window resize to %ux%u)",
+                    g_screen_w, g_screen_h, w, h);
+        }
+        return;
+    }
+    if (g_window && window && ANativeWindow_setBuffersGeometry(g_window, (int32_t)w, (int32_t)h, 0) == 0) {
+        g_buf_w = w; g_buf_h = h;
+        w64_log("[android] surface geometry %ux%u", w, h);
+    }
 #else
     (void)window; (void)w; (void)h;
 #endif

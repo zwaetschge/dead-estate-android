@@ -56,6 +56,61 @@ static void set_summary(const char *fmt, const char *a, const char *b)
     w64_log("[vk] %s", g_summary);
 }
 
+/* ---- GPU identity (vendor + device name) ------------------------------------------------ */
+/* Probed through the active driver, so the launcher/copy-log reports the GPU that DXVK will
+ * really use. Mali (vendor 0x13B5) needs special handling: see hp_wsi.cpp resizeWindow. */
+static char g_gpu_name[160] = "";
+static char g_gpu_vendor[48] = "";
+static int g_gpu_mali = 0;
+
+const char *ds_vk_gpu_name(void) { return g_gpu_name; }
+const char *ds_vk_gpu_vendor(void) { return g_gpu_vendor; }
+int ds_vk_is_mali(void) { return g_gpu_mali; }
+
+#ifdef __ANDROID__
+static void probe_gpu_identity(void *entry)
+{
+    PFN_vkGetInstanceProcAddr gipa = (PFN_vkGetInstanceProcAddr)entry;
+    if (!gipa) return;
+    PFN_vkCreateInstance create = (PFN_vkCreateInstance)gipa(NULL, "vkCreateInstance");
+    if (!create) return;
+    VkApplicationInfo app;
+    memset(&app, 0, sizeof app);
+    app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    app.apiVersion = VK_API_VERSION_1_1;
+    VkInstanceCreateInfo ici;
+    memset(&ici, 0, sizeof ici);
+    ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    ici.pApplicationInfo = &app;
+    VkInstance inst = VK_NULL_HANDLE;
+    if (create(&ici, NULL, &inst) != VK_SUCCESS || !inst) return;
+    PFN_vkEnumeratePhysicalDevices enum_devs =
+        (PFN_vkEnumeratePhysicalDevices)gipa(inst, "vkEnumeratePhysicalDevices");
+    PFN_vkGetPhysicalDeviceProperties get_props =
+        (PFN_vkGetPhysicalDeviceProperties)gipa(inst, "vkGetPhysicalDeviceProperties");
+    PFN_vkDestroyInstance destroy = (PFN_vkDestroyInstance)gipa(inst, "vkDestroyInstance");
+    if (enum_devs && get_props) {
+        uint32_t count = 0;
+        VkPhysicalDevice dev = VK_NULL_HANDLE;
+        if (enum_devs(inst, &count, NULL) == VK_SUCCESS && count > 0 && enum_devs(inst, &count, &dev) == VK_SUCCESS && dev) {
+            VkPhysicalDeviceProperties props;
+            get_props(dev, &props);
+            snprintf(g_gpu_name, sizeof g_gpu_name, "%s", props.deviceName);
+            switch (props.vendorID) {
+            case 0x13B5: snprintf(g_gpu_vendor, sizeof g_gpu_vendor, "ARM"); g_gpu_mali = 1; break;
+            case 0x5143: snprintf(g_gpu_vendor, sizeof g_gpu_vendor, "Qualcomm"); break;
+            case 0x10DE: snprintf(g_gpu_vendor, sizeof g_gpu_vendor, "NVIDIA"); break;
+            case 0x1002: snprintf(g_gpu_vendor, sizeof g_gpu_vendor, "AMD"); break;
+            case 0x8086: snprintf(g_gpu_vendor, sizeof g_gpu_vendor, "Intel"); break;
+            default:     snprintf(g_gpu_vendor, sizeof g_gpu_vendor, "0x%04x", props.vendorID); break;
+            }
+            if (props.deviceName && strstr(props.deviceName, "Mali")) g_gpu_mali = 1;
+        }
+    }
+    if (destroy) destroy(inst, NULL);
+}
+#endif
+
 /* ---- driver.conf ---- */
 static void trim(char *s)
 {
@@ -157,6 +212,7 @@ static int load_driver(const char *libpath, const char *label, const char *userd
         return 0;
     }
     dxvkAndroidSetInstanceProcAddr(entry);
+    probe_gpu_identity(entry);
     set_summary("custom '%s' via %s", devname[0] ? devname : label, libpath);
     return 1;
 }
@@ -166,9 +222,24 @@ static int load_driver(const char *libpath, const char *label, const char *userd
  * Called from SDL_main() before the game thread starts, i.e. before DXVK creates its
  * VkInstance. Returns 1 when a custom driver is active.
  */
+#ifdef __ANDROID__
+static void probe_system_gpu(void)
+{
+    if (g_gpu_name[0]) return;
+    void *sysvk = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    if (!sysvk) sysvk = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!sysvk) return;
+    probe_gpu_identity(dlsym(sysvk, "vkGetInstanceProcAddr"));
+    dlclose(sysvk);
+}
+#endif
+
 int ds_vk_driver_init(const char *userdir)
 {
     char mode[32], lib[1024], name[128];
+#ifdef __ANDROID__
+    probe_system_gpu();
+#endif
     read_conf(userdir ? userdir : ".", mode, sizeof mode, lib, sizeof lib, name, sizeof name);
     if (getenv("DE_VK_DRIVER")) snprintf(mode, sizeof mode, "%s", getenv("DE_VK_DRIVER"));
     if (getenv("DE_VK_DRIVER_LIB")) snprintf(lib, sizeof lib, "%s", getenv("DE_VK_DRIVER_LIB"));

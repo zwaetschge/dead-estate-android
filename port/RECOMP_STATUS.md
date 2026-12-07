@@ -53,3 +53,18 @@
   features: …"). Adreno/Turnip/lavapipe support all of them → unchanged there.
 - Verified: full rebuild, patch present in the prepared DXVK source, APK 0.2.1 (`versionCode 3`,
   same keystore, 16 KiB aligned, audit PASS). **Not verified on Mali hardware** — no device here.
+
+## Mali black-screen workaround + log filtering (v0.2.2, GitHub issue #1 follow-up)
+
+- v0.2.1 boots on Mali-G57 (Mali-G57/Dimensity 6080: audio, touch pad, 50+ fps presented) but the
+  screen stayed black and the game ended by itself. Likely cause: `wsi::resizeWindow` called
+  `ANativeWindow_setBuffersGeometry()` while the swap chain was presenting, so the compositor kept
+  reading buffers of the previous size (`[user32] resize … -> 995x560`, then `1280x560`, while
+  `[dxgi]` counted 1000+ presents).
+- `gfx/dxvk/hp_wsi.cpp` now keeps the surface geometry fixed on ARM/Mali GPUs (detected through the
+  active Vulkan driver, `runtime/src/vk_driver.c`: `ds_vk_is_mali()`) and lets DXVK scale the game's
+  back buffer into the surface — the behaviour of a normal Android game. Adreno/Turnip keep the
+  previous resize path.
+- Diagnostics: the GPU is now named from Vulkan (`[android] GPU: Mali-G57 MC2 (ARM) [mali: fixed
+  surface]`), surface geometry changes are logged, and **Copy log** filters the `[guest] … (ref
+  instance …)` / ogg-decode spam and keeps 800 lines, so the startup lines survive in a report.

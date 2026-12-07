@@ -35,6 +35,9 @@ void w64_xinput_set(int idx, int connected, uint16_t buttons, uint8_t lt, uint8_
                     int16_t lx, int16_t ly, int16_t rx, int16_t ry);
 int ds_vk_driver_init(const char *userdir);
 const char *ds_vk_driver_summary(void);
+const char *ds_vk_gpu_name(void);
+const char *ds_vk_gpu_vendor(void);
+int ds_vk_is_mali(void);
 
 void w64_shutdown(int code)
 {
@@ -286,6 +289,8 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
      * in the launcher (user/driver.conf). Failure falls back to the system driver. */
     ds_vk_driver_init(w64_userdir);
     w64_log("[android] Vulkan driver: %s", ds_vk_driver_summary());
+    w64_log("[android] GPU: %s (%s)%s", ds_vk_gpu_name()[0] ? ds_vk_gpu_name() : "unknown",
+            ds_vk_gpu_vendor()[0] ? ds_vk_gpu_vendor() : "?", ds_vk_is_mali() ? " [mali: fixed surface]" : "");
     { extern int g_eh_trace; if (getenv("W64_EH_TRACE")) g_eh_trace = 1; }
     if (chdir(w64_gamedir)) {}
 

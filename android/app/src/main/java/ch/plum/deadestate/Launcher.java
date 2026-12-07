@@ -307,7 +307,7 @@ public class Launcher extends Activity {
                 ? "full display" : ("max " + GameActivity.RENDER_MAX + " px")).append("\n");
         sb.append("Game: ").append(gameDir(this).getAbsolutePath()).append(" (").append(
                 GameImporter.installed(gameDir(this)) ? "ready" : "missing").append(")\n");
-        sb.append("---- runtime.log ----\n").append(logTail(400));
+        sb.append("---- runtime.log ----\n").append(logTail(800));
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Dead Estate log", sb.toString()));
         toast(getString(R.string.log_copied));
@@ -357,7 +357,11 @@ public class Launcher extends Activity {
         try (BufferedReader r = new BufferedReader(new FileReader(log))) {
             String line;
             while ((line = r.readLine()) != null) {
+                // Teardown noise and the guest's per-object reference chatter (thousands of
+                // identical lines) must not push the startup lines out of the report.
                 if (line.contains("paused (surface detached)") || line.contains("surface 0x0")) continue;
+                if (line.contains("(ref instance ") || line.contains("Decoding ogg ")) continue;
+                if (line.startsWith("[guest] Audio group ")) continue;
                 if (!lines.isEmpty() && lines.get(lines.size() - 1).equals(line)) continue;
                 lines.add(line);
             }
