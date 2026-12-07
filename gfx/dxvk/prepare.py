@@ -894,6 +894,8 @@ replace(VP, "    m_info.imageCount   = pickImageCount(caps, m_info.presentMode, 
         "              int(m_info.format.format), int(m_info.format.colorSpace),\n"
         "              int(m_info.presentMode), m_info.imageCount,\n"
         "              uint32_t(caps.supportedCompositeAlpha), uint32_t(caps.supportedCompositeAlpha));\n"
+        "      w64_log(\"[vk] transform: current 0x%x supported 0x%x\",\n"
+        "              uint32_t(caps.currentTransform), uint32_t(caps.supportedTransforms));\n"
         "      for (uint32_t i = 0; i < formats.size(); i++)\n"
         "        w64_log(\"[vk] surface format %u: %d / colorspace %d\", i,\n"
         "                int(formats[i].format), int(formats[i].colorSpace));\n"
@@ -945,6 +947,18 @@ replace(VP, "    VkResult status = m_vkd->vkQueuePresentKHR(m_device.queue, &inf
         "                m_imageIndex, uint32_t(m_images.size()));\n"
         "      }\n"
         "    }\n"
+        "#endif\n")
+
+# A rotated Android surface reports currentTransform = ROTATE_90/270; with the hardcoded IDENTITY
+# Mali answers every present with VK_SUBOPTIMAL_KHR (1000001003, exactly what issue #2's log shows
+# from the very first frame) and composites nothing. Use the surface's transform when the driver
+# lists it.
+replace(VP, "    swapInfo.preTransform           = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;\n",
+        "#ifdef __ANDROID__\n"
+        "    swapInfo.preTransform = (caps.supportedTransforms & caps.currentTransform)\n"
+        "      ? caps.currentTransform : VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;\n"
+        "#else\n"
+        "    swapInfo.preTransform           = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;\n"
         "#endif\n")
 
 # ---- Opaque present: alpha 1.0 regardless of the back buffer alpha ----------------------------

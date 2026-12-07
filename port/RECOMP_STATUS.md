@@ -106,3 +106,30 @@ so extent/format/compositeAlpha were invisible. Fixed in 0.2.5 (`gfx/dxvk/prepar
 3. **Failure is logged instead of swallowed** — a failed `vkCreateSwapchainKHR` used to be returned
    as success with `imageCount = 0`; it now logs the VkResult, and `[vk] present:` /
    `[vk] surface format` / `[vk] vkQueuePresentKHR:` lines make the next report conclusive.
+
+## Issue #2, second report (v0.2.5 log, 2026-12-07 18:22) — what it proved
+
+The new swap chain diagnostics landed, and they rule out the 0.2.5 guesses while exposing the real
+anomaly:
+
+```
+[vk] present: currentExtent 1280x576 (min 1x1 max 4096x4096) surface 1280x576
+    | picked 1280x576 fmt 37 cs 0 mode 1 images 5 compositeAlpha 0x8 (supported 0x8)
+[vk] surface format 0: 37 / colorspace 0   (R8G8B8A8_UNORM / SRGB_NONLINEAR)
+[vk] vkQueuePresentKHR: 1000001003 (image 0 of 6)      <- VK_SUBOPTIMAL_KHR, every frame
+```
+
+- extent == surface == currentExtent, format RGBA8 + SRGB nonlinear are the driver's first choice,
+  `compositeAlpha` 0x8 = INHERIT (the only mode the driver supports) and the 0.2.5 present shaders
+  force alpha 1.0 — none of that is the cause.
+- `VK_SUBOPTIMAL_KHR` on **every** present from the first frame is the smoking gun: the swap chain
+  is created with a property the surface disagrees with. The only property DXVK guesses is
+  `preTransform`, which was hardcoded to `VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR`.
+- v0.2.6 therefore passes `caps.currentTransform` (when listed in `supportedTransforms`) and logs
+  `[vk] transform: current 0x… supported 0x…` plus `[android] window WxH format F` so the next log
+  distinguishes "transform was the cause" (presents become VK_SUCCESS) from anything else.
+- Side finding from the same log: the reporter's PanVK pack failed to load —
+  `library "libhardware.so" not found ... in namespace clns-9`. Dependencies that live in
+  `/vendor/lib64` (libhardware, libcutils, libsync, libhidlbase) are now pre-loaded with
+  `RTLD_GLOBAL` before the custom driver is dlopen'ed (`runtime/src/vk_driver.c`), which is what
+  makes Android-built Mesa PanVK packs loadable without libadrenotools.

@@ -115,6 +115,13 @@ void* hp_wsi_set_window(ANativeWindow* window) {
         if (g_window) ANativeWindow_release(g_window);
         g_window = window;
         g_buf_w = g_buf_h = 0;
+        if (window) {
+            // What the window really is: a swap chain extent or format that does not match this
+            // is why a driver can present "successfully" into nothing (issue #2).
+            w64_log("[android] window %dx%d format %d (buffers geometry %ux%u)",
+                    ANativeWindow_getWidth(window), ANativeWindow_getHeight(window),
+                    ANativeWindow_getFormat(window), g_screen_w, g_screen_h);
+        }
         g_surface_gen.fetch_add(1, std::memory_order_release);
         // The HWND token stays the same for the life of the process: the swap chain keeps
         // it, and a new surface after a pause must still be "its" window.

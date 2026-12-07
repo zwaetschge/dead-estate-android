@@ -193,7 +193,25 @@ static int load_driver(const char *libpath, const char *label, const char *userd
     setenv("TMPDIR", cache, 0);
     setenv("MESA_SHADER_CACHE_DISABLE", "false", 0);
 
+    /* Driver packs built for Android (Mesa PanVK, Vulkan vendor drivers) link against platform
+       libraries that live in the vendor/system partitions - libhardware.so for gralloc, for
+       example - and the app's linker namespace does not expose them, so dlopen() fails with
+       "library \"libhardware.so\" not found". Pre-load them with RTLD_GLOBAL so the driver's
+       own dependencies resolve; on a device without them this is a no-op. */
+    static const char *kPlatformLibs[] = {
+        "/vendor/lib64/libhardware.so", "/system/lib64/libhardware.so",
+        "/vendor/lib64/libcutils.so", "/system/lib64/libcutils.so",
+        "/vendor/lib64/libsync.so", "/system/lib64/libsync.so",
+        "/vendor/lib64/libhidlbase.so", "/system/lib64/libhidlbase.so",
+    };
+    int preloaded = 0;
+    for (size_t i = 0; i < sizeof kPlatformLibs / sizeof kPlatformLibs[0]; i++) {
+        if (dlopen(kPlatformLibs[i], RTLD_NOW | RTLD_GLOBAL)) preloaded++;
+    }
     void *h = dlopen(libpath, RTLD_NOW | RTLD_LOCAL);
+    if (h && preloaded)
+        w64_log("[vk] custom driver %s: preloaded %d platform libraries (libhardware/libcutils)",
+                label, preloaded);
     if (!h) {
         const char *err = dlerror();
         set_summary("system fallback (dlopen failed) %s %s", label, err ? err : "unknown");
