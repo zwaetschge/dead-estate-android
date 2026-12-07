@@ -70,4 +70,7 @@
     <string name="aot_export_none">No JIT cache yet — play the game once, then export it to build an AOT APK.</string>
     <string name="aot_exported">Cache exported: %1$s (%2$.1f MB). Bake it with: ./build.sh --aot %1$s</string>
     <string name="aot_export_failed">Could not write the cache file: %1$s</string>
+    <string name="btn_export_log">Export log (GitHub)</string>
+    <string name="log_exported">Log saved (%1$d KB) — attach the file to the GitHub issue.</string>
+    <string name="log_export_failed">Could not save the log file: %1$s</string>
 </resources>

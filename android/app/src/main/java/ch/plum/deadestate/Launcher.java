@@ -31,7 +31,7 @@ import java.util.List;
 
 /** Localized EN/DE launcher for Dead Estate on Android: data import, options, and launch. */
 public class Launcher extends Activity {
-    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, SAVE_CACHE = 4;
+    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, SAVE_CACHE = 4, SAVE_LOG = 5;
     static final String PREFS = "deadestate";
     static final String PREF_FULL_RES = "full_res";
     static final String PREF_AUTOFIRE = "autofire";
@@ -164,6 +164,11 @@ public class Launcher extends Activity {
         copyLog.setText(R.string.btn_copy_log);
         copyLog.setOnClickListener(v -> copyLog());
         col.addView(copyLog);
+
+        Button exportLog = new Button(this);
+        exportLog.setText(R.string.btn_export_log);
+        exportLog.setOnClickListener(v -> exportLog());
+        col.addView(exportLog);
 
         Button exportCache = new Button(this);
         exportCache.setText(R.string.btn_aot_export);
@@ -309,7 +314,11 @@ public class Launcher extends Activity {
 
     // ---- Copy log with a diagnostic header ---------------------------------------------------
 
-    private void copyLog() {
+    /** Field holding the report while the SAF picker is open (Android kills the dialog context). */
+    private String pendingLogText;
+
+    /** Full report: 6-line diagnostic header + filtered runtime log (0 lines = whole log). */
+    private String buildLogText(int tailLines) {
         StringBuilder sb = new StringBuilder();
         String driverPref = getString(R.string.vk_driver) + ": " + describeDriverPref();
         String loggedDriver = lastLoggedDriver();
@@ -326,10 +335,44 @@ public class Launcher extends Activity {
                 ? "full display" : ("max " + GameActivity.RENDER_MAX + " px")).append("\n");
         sb.append("Game: ").append(gameDir(this).getAbsolutePath()).append(" (").append(
                 GameImporter.installed(gameDir(this)) ? "ready" : "missing").append(")\n");
-        sb.append("---- runtime.log ----\n").append(logTail(800));
+        sb.append("---- runtime.log ----\n").append(logTail(tailLines));
+        return sb.toString();
+    }
+
+    private void copyLog() {
+        String text = buildLogText(800);
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Dead Estate log", sb.toString()));
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Dead Estate log", text));
         toast(getString(R.string.log_copied));
+    }
+
+    /**
+     * Saves the same report as a .txt file through SAF so it can be attached to a GitHub issue
+     * (issue comment boxes reject long logs). No storage permission is needed.
+     */
+    private void exportLog() {
+        pendingLogText = buildLogText(0);
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                .format(new java.util.Date());
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("text/plain");
+        i.putExtra(Intent.EXTRA_TITLE, "deadestate-log-" + stamp + ".txt");
+        startActivityForResult(i, SAVE_LOG);
+    }
+
+    private void writePendingLog(Uri uri) {
+        String text = pendingLogText != null ? pendingLogText : buildLogText(0);
+        try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+            if (os == null) throw new java.io.IOException("openOutputStream returned null");
+            os.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            os.flush();
+            toast(getString(R.string.log_exported, text.length() / 1024));
+        } catch (Exception e) {
+            toast(getString(R.string.log_export_failed, String.valueOf(e.getMessage())));
+        } finally {
+            pendingLogText = null;
+        }
     }
 
     private String apkVersion() {
@@ -388,7 +431,8 @@ public class Launcher extends Activity {
             return "(runtime.log unreadable: " + e + ")";
         }
         StringBuilder sb = new StringBuilder();
-        for (int i = Math.max(0, lines.size() - n); i < lines.size(); i++) sb.append(lines.get(i)).append('\n');
+        int from = n > 0 ? Math.max(0, lines.size() - n) : 0;
+        for (int i = from; i < lines.size(); i++) sb.append(lines.get(i)).append('\n');
         return sb.toString();
     }
 
@@ -485,6 +529,10 @@ public class Launcher extends Activity {
         if (res != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;
+        if (req == SAVE_LOG) {
+            writePendingLog(uri);
+            return;
+        }
         if (req == SAVE_CACHE) {
             JitCache.Result r = JitCache.exportTo(this, uri);
             toast(r.message);
