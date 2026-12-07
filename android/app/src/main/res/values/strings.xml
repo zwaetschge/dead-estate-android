@@ -44,4 +44,26 @@
     <string name="pad_act">USE</string>
     <string name="pad_map">MAP</string>
     <string name="pad_pause">MENU</string>
+
+    <!-- Custom Vulkan driver -->
+    <string name="vk_driver">Vulkan driver</string>
+    <string name="vk_driver_auto">Auto (system driver)</string>
+    <string name="vk_driver_system">System</string>
+    <string name="vk_driver_custom">Custom (%1$s)</string>
+    <string name="vk_driver_custom_none">Custom (no driver imported)</string>
+    <string name="vk_import">Import driver (ZIP / .so)</string>
+    <string name="vk_remove">Remove custom driver</string>
+    <string name="vk_importing">Importing Vulkan driver…</string>
+    <string name="vk_imported">Custom Vulkan driver \"%1$s\" imported. It is active from the next launch on.</string>
+    <string name="vk_removed">Custom Vulkan driver removed; the system driver is used.</string>
+    <string name="vk_import_open_failed">Could not read the selected driver file: %1$s</string>
+    <string name="vk_import_empty">The selected file is empty.</string>
+    <string name="vk_import_no_meta">The ZIP archive contains no meta.json — please pick a regular Adrenotools driver pack.</string>
+    <string name="vk_import_no_so">The ZIP archive contains no Vulkan driver (.so).</string>
+    <string name="vk_import_write_failed">Could not store the driver in the app directory.</string>
+    <string name="vk_import_not_elf">The driver is not an arm64-v8a Vulkan driver (.so for aarch64).</string>
+    <string name="vk_import_failed">Driver import failed: %1$s</string>
+    <string name="btn_copy_log">Copy log (diagnostics)</string>
+    <string name="log_header_title">Dead Estate — diagnostics</string>
+    <string name="log_copied">Log copied to the clipboard.</string>
 </resources>

@@ -23,3 +23,19 @@
 - **Performance**: Locked **58–60.0 fps** even on CPU software Vulkan (Mesa Lavapipe), ~4,800 JIT-compiled functions cached in ~11 MB.
 - **Audio**: Both `audiogroup1.dat` and `audiogroup2.dat` load cleanly; live WASAPI stereo output (`peak 0.44–0.845`, **`0 of 1000 blocks short`**).
 - **Saves & Settings**: `save.sav` and `settings.sav` persist and reload (`LOADED SETTINGS`) cleanly under `user/C/Users/Player/AppData/Local/Dead_Estate/`.
+
+## Custom Vulkan driver support (v0.2.0)
+
+- Launcher: `Auto | System | Custom (<driver>)`. **Import driver (ZIP / .so)** takes an Adrenotools
+  pack (`.zip` with `meta.json` + `.so`) or a plain ARM64 `.so` through SAF, validates the ELF
+  (`EM_AARCH64`), unpacks it into the app-internal `drivers/<name>/` and writes `user/driver.conf`;
+  **Remove custom driver** resets to `Auto`. All new strings exist in EN and DE.
+- Native (`runtime/src/vk_driver.c`): `dlopen`s the driver, probes `vkCreateInstance` +
+  `vkEnumeratePhysicalDevices`, and only then redirects DXVK's Vulkan entry point
+  (`dxvkAndroidSetInstanceProcAddr`, patched into `src/vulkan/vulkan_loader.cpp` by
+  `gfx/dxvk/prepare.py`). Every failure path logs the reason and keeps the system driver.
+  `TMPDIR`/`MESA_SHADER_CACHE_DIR` point at `user/driver_cache` so Mesa caches shaders.
+- Diagnostics: the active driver is line 1 of `user/runtime.log` (`[android] Vulkan driver: …`)
+  and part of the **Copy log** header (APK/JIT, device, GPU, driver + path, render size, game dir).
+- Build: `versionCode 2` / `0.2.0`, same keystore, v3-signed (v1/v4 off) and 16 KiB-aligned;
+  `scripts/audit-clean-tree.py` PASS. No device was connected for the on-device check.

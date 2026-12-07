@@ -60,6 +60,15 @@ extern "C" {
 void hp_wsi_get_screen(uint32_t* w, uint32_t* h) { std::lock_guard<std::mutex> l(g_mu); if (w) *w = g_screen_w; if (h) *h = g_screen_h; }
 void* hp_wsi_window_handle(void) { std::lock_guard<std::mutex> l(g_mu); return g_handle; }
 
+// The Vulkan driver DXVK talks to: the linked system loader by default, or a driver .so the
+// launcher imported. runtime/src/vk_driver.c owns and sets the pointer; this is the typed
+// accessor DXVK's patched vulkan_loader.cpp and the surface creation below call.
+extern "C" void* dxvkAndroidGetInstanceProcAddrRaw(void);
+extern "C" PFN_vkGetInstanceProcAddr dxvkAndroidGetInstanceProcAddr(void) {
+    auto entry = dxvkAndroidGetInstanceProcAddrRaw();
+    return entry ? reinterpret_cast<PFN_vkGetInstanceProcAddr>(entry) : vkGetInstanceProcAddr;
+}
+
 #ifdef __ANDROID__
 // The game's screen (render size): DXGI's output modes and the window size come from it, and
 // the surface buffers are given that size. Without it the surface could still report the
@@ -183,14 +192,16 @@ VkResult createSurface(HWND window, const Rc<vk::InstanceFn>& vki, VkSurfaceKHR*
     if (!have_target()) return VK_ERROR_SURFACE_LOST_KHR;
 #ifdef __ANDROID__
     (void)window;
-    auto create = reinterpret_cast<PFN_vkCreateAndroidSurfaceKHR>(vkGetInstanceProcAddr(vki->instance(), "vkCreateAndroidSurfaceKHR"));
+    auto create = reinterpret_cast<PFN_vkCreateAndroidSurfaceKHR>(
+        dxvkAndroidGetInstanceProcAddr()(vki->instance(), "vkCreateAndroidSurfaceKHR"));
     if (!create) return VK_ERROR_EXTENSION_NOT_PRESENT;
     VkAndroidSurfaceCreateInfoKHR info{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
     info.window = g_window;
     return create(vki->instance(), &info, nullptr, surface);
 #else
     (void)window;
-    auto create = reinterpret_cast<PFN_vkCreateXlibSurfaceKHR>(vkGetInstanceProcAddr(vki->instance(), "vkCreateXlibSurfaceKHR"));
+    auto create = reinterpret_cast<PFN_vkCreateXlibSurfaceKHR>(
+        dxvkAndroidGetInstanceProcAddr()(vki->instance(), "vkCreateXlibSurfaceKHR"));
     if (!create) return VK_ERROR_EXTENSION_NOT_PRESENT;
     VkXlibSurfaceCreateInfoKHR info{VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR};
     info.dpy = g_display; info.window = g_xwindow;

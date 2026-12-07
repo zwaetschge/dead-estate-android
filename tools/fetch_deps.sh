@@ -23,4 +23,8 @@ fi
   tar xzf dl/SDL3-3.2.12.tar.gz
 }
 
+# Khronos platform-surface headers matching dxvk-native's Vulkan core header
+# (VK_HEADER_VERSION 182) belong in dxvk_android_include/. They are not fetched: copy them
+# from a sibling port's third_party/dxvk_android_include/ if a build reports them missing.
+
 echo "third_party ready"

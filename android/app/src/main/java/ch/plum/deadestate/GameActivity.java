@@ -31,6 +31,7 @@ public class GameActivity extends SDLActivity {
     static native void nativeTap(float x, float y);
 
     @Override protected void onCreate(Bundle b) {
+        VkDriver.writeConf(this);
         super.onCreate(b);
         if (mSurface == null) return;
         SharedPreferences prefs = getSharedPreferences(Launcher.PREFS, MODE_PRIVATE);

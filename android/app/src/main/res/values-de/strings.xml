@@ -44,4 +44,26 @@
     <string name="pad_act">AKTION</string>
     <string name="pad_map">KARTE</string>
     <string name="pad_pause">MENÜ</string>
+
+    <!-- Benutzerdefinierter Vulkan-Treiber -->
+    <string name="vk_driver">Vulkan-Treiber</string>
+    <string name="vk_driver_auto">Auto (System-Treiber)</string>
+    <string name="vk_driver_system">System</string>
+    <string name="vk_driver_custom">Eigener (%1$s)</string>
+    <string name="vk_driver_custom_none">Eigener (kein Treiber importiert)</string>
+    <string name="vk_import">Treiber importieren (ZIP / .so)</string>
+    <string name="vk_remove">Eigenen Treiber entfernen</string>
+    <string name="vk_importing">Vulkan-Treiber wird importiert…</string>
+    <string name="vk_imported">Eigener Vulkan-Treiber \"%1$s\" importiert. Er ist ab dem nächsten Start aktiv.</string>
+    <string name="vk_removed">Eigener Vulkan-Treiber entfernt; es wird der System-Treiber verwendet.</string>
+    <string name="vk_import_open_failed">Die gewählte Treiberdatei konnte nicht gelesen werden: %1$s</string>
+    <string name="vk_import_empty">Die gewählte Datei ist leer.</string>
+    <string name="vk_import_no_meta">Das ZIP-Archiv enthält keine meta.json — bitte ein normales Adrenotools-Treiberpaket wählen.</string>
+    <string name="vk_import_no_so">Das ZIP-Archiv enthält keinen Vulkan-Treiber (.so).</string>
+    <string name="vk_import_write_failed">Der Treiber konnte nicht im App-Verzeichnis gespeichert werden.</string>
+    <string name="vk_import_not_elf">Der Treiber ist kein arm64-v8a-Vulkan-Treiber (.so für aarch64).</string>
+    <string name="vk_import_failed">Treiber-Import fehlgeschlagen: %1$s</string>
+    <string name="btn_copy_log">Log kopieren (Diagnose)</string>
+    <string name="log_header_title">Dead Estate — Diagnose</string>
+    <string name="log_copied">Log in die Zwischenablage kopiert.</string>
 </resources>

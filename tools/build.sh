@@ -54,7 +54,20 @@ echo "sdk.dir=$SDK" > android/local.properties
 VER=$(grep -o 'versionName = "[^"]*"' android/app/build.gradle.kts | cut -d'"' -f2)
 mkdir -p out
 OUT="out/DeadEstate-Android-Lazy-$VER.apk"
-cp android/app/build/outputs/apk/release/app-release.apk "$OUT"
+
+# Release signing: same keystore as before, v2 + v3 requested (v1 off, v4 off), 16 KiB aligned
+# uncompressed libs for 16 KiB-page devices. apksigner omits the v2 block on its own once
+# minSdk >= 28 (v3 supersedes it; minSdk here is 29), so v3 is what the APK carries.
+BT="$SDK/build-tools/35.0.0"
+ALIGNED="out/.aligned-$VER.apk"
+"$BT/zipalign" -P 16 -f 4 android/app/build/outputs/apk/release/app-release.apk "$ALIGNED" >/dev/null
+"$BT/apksigner" sign \
+  --ks "$DEADESTATE_KEYSTORE" --ks-pass "pass:$DEADESTATE_KEYSTORE_PASSWORD" \
+  --ks-key-alias "$DEADESTATE_KEY_ALIAS" --key-pass "pass:$DEADESTATE_KEY_PASSWORD" \
+  --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
+  --v4-signing-enabled false --out "$OUT" "$ALIGNED"
+rm -f "$ALIGNED" "$OUT.idsig"
+"$BT/zipalign" -c -P 16 4 "$OUT" >/dev/null && echo "16 KiB alignment: OK"
 ls -lh "$OUT"
 sha256sum "$OUT"
 echo "done. Install with: adb install -r $OUT"

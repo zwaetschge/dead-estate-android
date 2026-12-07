@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+WEBUI_BLOCK = "<!-- webui-managed: project-context:start -->"
 
 FORBIDDEN_EXTS = {
     ".exe", ".dll", ".so", ".apk", ".idsig", ".assets", ".resS", ".resource",
@@ -70,6 +71,11 @@ def main() -> int:
         except OSError as exc:
             errors.append(f"READ_ERR: {rel}: {exc}")
             continue
+        if WEBUI_BLOCK in text:
+            # The local WebUI harness injects a project-context block with internal host names and
+            # LAN addresses between these markers. It is never part of a commit, so it is not
+            # audited; everything around it still is.
+            text = re.sub(r"<!-- webui-managed: .*?-->(?s:.*?)<!-- webui-managed: .*?-->", "", text)
         for pat, label in FORBIDDEN_PATTERNS:
             m = pat.search(text)
             if m:

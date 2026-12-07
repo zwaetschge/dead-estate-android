@@ -1,10 +1,13 @@
 package ch.plum.deadestate;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -15,22 +18,31 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.RadioButton;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileReader;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Localized EN/DE launcher for Dead Estate on Android: data import, options, and launch. */
 public class Launcher extends Activity {
-    private static final int PICK_FOLDER = 1, PICK_PACK = 2;
+    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3;
     static final String PREFS = "deadestate";
     static final String PREF_FULL_RES = "full_res";
     static final String PREF_AUTOFIRE = "autofire";
     private TextView status;
     private ProgressBar bar;
     private Button play, importBtn, packBtn;
+    private LinearLayout driverBox;
+    private Button driverImport, driverRemove;
     private android.os.ParcelFileDescriptor packFd;
     private GameImporter importer;
+    private boolean driverJob;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     static File importDir(Activity a) { return new File(a.getExternalFilesDir(null), "game"); }
@@ -122,6 +134,37 @@ public class Launcher extends Activity {
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_FULL_RES, on).apply());
         col.addView(fullRes);
 
+        // ---- Vulkan driver: Auto | System | Custom (<imported driver>) ----
+        TextView drvTitle = new TextView(this);
+        drvTitle.setText(R.string.vk_driver);
+        drvTitle.setTextColor(Color.rgb(245, 212, 118));
+        drvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        drvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        drvTitle.setPadding(0, dp(16), 0, dp(2));
+        col.addView(drvTitle);
+
+        driverBox = new LinearLayout(this);
+        driverBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(driverBox);
+
+        LinearLayout drvRow = new LinearLayout(this);
+        drvRow.setOrientation(LinearLayout.HORIZONTAL);
+        drvRow.setPadding(0, dp(4), 0, 0);
+        driverImport = new Button(this);
+        driverImport.setText(R.string.vk_import);
+        driverImport.setOnClickListener(v -> pickDriver());
+        driverRemove = new Button(this);
+        driverRemove.setText(R.string.vk_remove);
+        driverRemove.setOnClickListener(v -> removeDriver());
+        drvRow.addView(driverImport, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
+        drvRow.addView(driverRemove, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        col.addView(drvRow);
+
+        Button copyLog = new Button(this);
+        copyLog.setText(R.string.btn_copy_log);
+        copyLog.setOnClickListener(v -> copyLog());
+        col.addView(copyLog);
+
         TextView help = new TextView(this);
         help.setTextColor(Color.rgb(168, 156, 186));
         help.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -136,6 +179,7 @@ public class Launcher extends Activity {
         sv.setBackgroundColor(Color.rgb(20, 14, 34));
         sv.addView(col);
         setContentView(sv);
+        refreshDrivers();
         refresh();
     }
 
@@ -176,8 +220,173 @@ public class Launcher extends Activity {
     }
 
     private void startGame() {
+        VkDriver.writeConf(this);
         startActivity(new Intent(this, GameActivity.class));
         finish();
+    }
+
+    // ---- Vulkan driver selection -------------------------------------------------------------
+
+    private void refreshDrivers() {
+        if (driverBox == null) return;
+        driverBox.removeAllViews();
+        String custom = VkDriver.customName(this);
+        String mode = VkDriver.mode(this);
+        driverBox.addView(driverOption(VkDriver.MODE_AUTO, getString(R.string.vk_driver_auto),
+                !VkDriver.MODE_SYSTEM.equals(mode) && !VkDriver.MODE_CUSTOM.equals(mode)));
+        driverBox.addView(driverOption(VkDriver.MODE_SYSTEM, getString(R.string.vk_driver_system),
+                VkDriver.MODE_SYSTEM.equals(mode)));
+        driverBox.addView(driverOption(VkDriver.MODE_CUSTOM,
+                custom != null ? getString(R.string.vk_driver_custom, custom) : getString(R.string.vk_driver_custom_none),
+                VkDriver.MODE_CUSTOM.equals(mode) && custom != null));
+        if (custom == null && VkDriver.MODE_CUSTOM.equals(mode)) VkDriver.select(this, VkDriver.MODE_AUTO);
+        if (driverRemove != null) driverRemove.setEnabled(custom != null);
+    }
+
+    private View driverOption(String mode, String label, boolean checked) {
+        RadioButton rb = new RadioButton(this);
+        rb.setText(label);
+        rb.setTextColor(Color.rgb(238, 234, 244));
+        rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        rb.setChecked(checked);
+        rb.setEnabled(!(VkDriver.MODE_CUSTOM.equals(mode) && VkDriver.customName(this) == null));
+        rb.setOnClickListener(v -> { VkDriver.select(this, mode); refreshDrivers(); });
+        return rb;
+    }
+
+    private void pickDriver() {
+        if (driverJob) return;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        startActivityForResult(i, PICK_DRIVER);
+    }
+
+    private void removeDriver() {
+        VkDriver.Result r = VkDriver.remove(this);
+        refreshDrivers();
+        toast(r.message);
+    }
+
+    private void importDriver(Uri uri) {
+        driverJob = true;
+        if (driverImport != null) driverImport.setEnabled(false);
+        status.setText(R.string.vk_importing);
+        new Thread(() -> {
+            VkDriver.Result r = VkDriver.importFrom(this, uri);
+            ui.post(() -> {
+                driverJob = false;
+                if (driverImport != null) driverImport.setEnabled(true);
+                refreshDrivers();
+                toast(r.message);
+                refresh();
+            });
+        }, "deadestate-vkdriver").start();
+    }
+
+    private void toast(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+    }
+
+    // ---- Copy log with a diagnostic header ---------------------------------------------------
+
+    private void copyLog() {
+        StringBuilder sb = new StringBuilder();
+        String driverPref = getString(R.string.vk_driver) + ": " + describeDriverPref();
+        String loggedDriver = lastLoggedDriver();
+        sb.append(getString(R.string.log_header_title)).append('\n');
+        sb.append("APK: ").append(apkVersion())
+                .append(BuildConfig.LAZY_JIT ? ", Lazy JIT" : ", AOT").append(")\n");
+        sb.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+                .append(" / Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
+        sb.append("GPU: ").append(gpuInfo()).append('\n');
+        sb.append(driverPref);
+        if (loggedDriver != null) sb.append("  (active at last run: ").append(loggedDriver).append(')');
+        sb.append('\n');
+        sb.append("Render: ").append(getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_FULL_RES, false)
+                ? "full display" : ("max " + GameActivity.RENDER_MAX + " px")).append("\n");
+        sb.append("Game: ").append(gameDir(this).getAbsolutePath()).append(" (").append(
+                GameImporter.installed(gameDir(this)) ? "ready" : "missing").append(")\n");
+        sb.append("---- runtime.log ----\n").append(logTail(400));
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Dead Estate log", sb.toString()));
+        toast(getString(R.string.log_copied));
+    }
+
+    private String apkVersion() {
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return pi.versionName + " (" + (int) pi.getLongVersionCode() + ", ";
+        } catch (Exception e) {
+            return BuildConfig.VERSION_NAME + " (?, ";
+        }
+    }
+
+    private String describeDriverPref() {
+        String mode = VkDriver.mode(this);
+        if (VkDriver.MODE_CUSTOM.equals(mode)) {
+            String name = VkDriver.customName(this);
+            File lib = VkDriver.customLib(this);
+            if (name != null) return getString(R.string.vk_driver_custom, name) + (lib != null ? " [" + lib.getAbsolutePath() + "]" : "");
+        }
+        return VkDriver.MODE_SYSTEM.equals(mode) ? getString(R.string.vk_driver_system) : getString(R.string.vk_driver_auto);
+    }
+
+    /** The driver line the runtime wrote into runtime.log on the last launch, if any. */
+    private String lastLoggedDriver() {
+        File log = new File(userDir(this), "runtime.log");
+        if (!log.isFile()) return null;
+        String found = null;
+        try (BufferedReader r = new BufferedReader(new FileReader(log))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                int i = line.indexOf("Vulkan driver:");
+                if (i >= 0) found = line.substring(i + "Vulkan driver:".length()).trim();
+            }
+        } catch (Exception ignored) {
+            return found;
+        }
+        return found;
+    }
+
+    /** Last n lines of runtime.log, with repeated teardown/pause noise collapsed. */
+    private String logTail(int n) {
+        File log = new File(userDir(this), "runtime.log");
+        if (!log.isFile()) return "(no runtime.log yet)";
+        List<String> lines = new ArrayList<>();
+        try (BufferedReader r = new BufferedReader(new FileReader(log))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.contains("paused (surface detached)") || line.contains("surface 0x0")) continue;
+                if (!lines.isEmpty() && lines.get(lines.size() - 1).equals(line)) continue;
+                lines.add(line);
+            }
+        } catch (Exception e) {
+            return "(runtime.log unreadable: " + e + ")";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = Math.max(0, lines.size() - n); i < lines.size(); i++) sb.append(lines.get(i)).append('\n');
+        return sb.toString();
+    }
+
+    private String gpuInfo() {
+        String kgsl = readFirstLine("/sys/class/kgsl/kgsl-3d0/gpu_model");
+        String gles = "?";
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am != null) gles = am.getDeviceConfigurationInfo().getGlEsVersion();
+        } catch (Exception ignored) {}
+        String soc = Build.HARDWARE;
+        return (kgsl != null ? kgsl : (Build.HARDWARE + " / " + Build.BOARD)) + " (GLES " + gles + ", " + soc + ")";
+    }
+
+    private static String readFirstLine(String path) {
+        try (BufferedReader r = new BufferedReader(new FileReader(path))) {
+            String line = r.readLine();
+            return line == null ? null : line.trim();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private void pickFolder() {
@@ -253,6 +462,7 @@ public class Launcher extends Activity {
         if (res != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;
+        if (req == PICK_DRIVER) { importDriver(uri); return; }
         if (req == PICK_PACK) { unpackUri(uri); return; }
         if (req != PICK_FOLDER) return;
         try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }

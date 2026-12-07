@@ -26,7 +26,15 @@ shutil.copy2(args.source / "LICENSE", args.output / "LICENSE")
 here = pathlib.Path(__file__).parent
 nfs = here / ".." / ".." / "third_party" / "dxvk_android_include"
 for h in ("vulkan_android.h", "vulkan_xlib.h"):
-    shutil.copy2(nfs / h, args.output / "include/vulkan" / h)
+    # Platform-surface headers matching the Vulkan core header dxvk-native vendors
+    # (VK_HEADER_VERSION 182). They live in third_party/dxvk_android_include (gitignored);
+    # a newer system header from libvulkan-dev does not compile against this core.
+    src = nfs / h
+    if not src.is_file():
+        raise SystemExit(
+            f"Missing {src}. Copy Khronos v182 platform headers (vulkan_android.h, "
+            "vulkan_xlib.h) there, e.g. from a sibling port's third_party/dxvk_android_include/.")
+    shutil.copy2(src, args.output / "include/vulkan" / h)
 
 
 def replace(path, old, new, count=1):
@@ -807,6 +815,19 @@ replace(SCC,
 replace(SCC,
         '    env::setThreadName("dxvk-shader");\n',
         '    env::setThreadName("dxvk-shader");\n    setpriority(PRIO_PROCESS, 0, 10);\n')
+
+# ---- Custom Vulkan driver (imported .so / Adrenotools pack) -----------------------------------
+# DXVK native resolves every Vulkan entry point through the linked loader's vkGetInstanceProcAddr.
+# Routing it through a settable pointer lets the launcher swap in a driver .so that
+# runtime/src/vk_driver.c opened with dlopen() (see gfx/dxvk/hp_wsi.cpp); with no driver
+# selected the pointer stays null and the system loader is used unchanged.
+replace("src/vulkan/vulkan_loader.cpp",
+        "  static const PFN_vkGetInstanceProcAddr GetInstanceProcAddr = vkGetInstanceProcAddr;",
+        "  // HP: the launcher-selected driver (system loader or an imported .so), see vk_driver.c.\n"
+        "  extern \"C\" PFN_vkGetInstanceProcAddr dxvkAndroidGetInstanceProcAddr();\n"
+        "  static PFN_vkVoidFunction GetInstanceProcAddr(VkInstance instance, const char* name) {\n"
+        "    return dxvkAndroidGetInstanceProcAddr()(instance, name);\n"
+        "  }")
 
 (args.output / "version.h").write_text('#define DXVK_VERSION "native-1.9.2b-hp-android"\n')
 (args.output / "PINNED_REVISION").write_text(PIN + "\n")

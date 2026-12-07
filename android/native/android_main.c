@@ -33,6 +33,8 @@ void w64_user32_click(int x, int y);
 unsigned long hp_present_count(void);
 void w64_xinput_set(int idx, int connected, uint16_t buttons, uint8_t lt, uint8_t rt,
                     int16_t lx, int16_t ly, int16_t rx, int16_t ry);
+int ds_vk_driver_init(const char *userdir);
+const char *ds_vk_driver_summary(void);
 
 void w64_shutdown(int code)
 {
@@ -280,6 +282,10 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     unlink(logp);
     setenv("W64_LOGFILE", logp, 0);
     if (getenv("W64_TRACE")) w64_trace = atoi(getenv("W64_TRACE"));
+    /* Vulkan driver before DXVK creates its instance: system loader, or a driver .so imported
+     * in the launcher (user/driver.conf). Failure falls back to the system driver. */
+    ds_vk_driver_init(w64_userdir);
+    w64_log("[android] Vulkan driver: %s", ds_vk_driver_summary());
     { extern int g_eh_trace; if (getenv("W64_EH_TRACE")) g_eh_trace = 1; }
     if (chdir(w64_gamedir)) {}
 
