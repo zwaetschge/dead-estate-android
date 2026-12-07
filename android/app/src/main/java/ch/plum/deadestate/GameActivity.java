@@ -32,6 +32,9 @@ public class GameActivity extends SDLActivity {
 
     @Override protected void onCreate(Bundle b) {
         VkDriver.writeConf(this);
+        // A harvested AOT cache shipped in the assets is installed before the JIT opens it; the
+        // Lazy JIT keeps compiling anything the cache does not contain.
+        JitCache.installFromAssets(this);
         super.onCreate(b);
         if (mSurface == null) return;
         SharedPreferences prefs = getSharedPreferences(Launcher.PREFS, MODE_PRIVATE);

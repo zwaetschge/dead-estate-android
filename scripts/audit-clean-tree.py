@@ -28,6 +28,10 @@ FORBIDDEN_PATTERNS = [
 SKIP_DIRS = {
     ".git", ".gradle", "ref", "gen", "gen.new", "build", "work", "out",
     "third_party", "target", "jniLibs", "__pycache__",
+    # A harvested AOT cache (android/app/src/main/assets/jit_cache/) is machine code generated
+    # from the builder's own game copy: gitignored, never committed, only baked into that
+    # user's own APK by ./build.sh --aot.
+    "jit_cache",
 }
 
 # Self-exemption: this audit script defines the forbidden regexes themselves.

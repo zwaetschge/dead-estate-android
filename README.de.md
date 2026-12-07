@@ -44,8 +44,35 @@ Ein inoffizieller Clean-Room-Android-Port (`arm64-v8a`) mit On-Device-Lazy-JIT f
 
 ```sh
 ./build.sh --lazy
-# Ausgabe: out/DeadEstate-Android-Lazy-0.1.0.apk
+# Ausgabe: out/DeadEstate-Android-Lazy-<version>.apk   (Cranelift-JIT auf dem Gerät)
 ```
+
+`./build.sh` baut beim ersten Aufruf das Docker-Image; ein frischer Clone braucht nur Docker (plus
+durchgereichte Variablen wie `JOBS=…` oder `DEADESTATE_KEYSTORE…` für einen eigenen Release-Key). Auf
+Windows im Repository-Verzeichnis Git Bash oder WSL2 verwenden.
+
+### Self-Build AOT (geernteter ARM64-Code-Cache)
+
+Die fertige APK übersetzt den Gast-Code auf dem Gerät. Wer das überspringen will (schwache/mittlere
+SoCs, sofortiger Erststart), backt einen einmal auf dem eigenen Gerät erzeugten Cache in die eigene APK:
+
+1. Lazy-APK installieren, eigene Spielkopie importieren und eine Weile spielen (der JIT-Cache wächst;
+   die Größe steht im Launcher).
+2. Launcher → **AOT-Cache exportieren (für Self-Build)** → `dejit-v1-aarch64-<hash>.bin` auf Handy oder
+   PC speichern.
+3. Eigene APK mit diesem Cache bauen:
+
+```sh
+./build.sh --aot dejit-v1-aarch64-<hash>.bin
+# Ausgabe: out/DeadEstate-Android-AOT-<version>.apk
+```
+
+Der Cache landet in `assets/jit_cache/` und wird beim ersten Start nach `files/user/jit_cache/`
+installiert. Er ist Maschinencode aus **deiner** Spielkopie, kommt deshalb nie ins Repository
+(`.gitignore`, `audit-clean-tree.py` überspringt das Verzeichnis) und ist **nicht** in
+veröffentlichten APKs enthalten — nur in deinem eigenen Build. Passt der Cache nicht zu deiner
+`Dead Estate.exe`, ignoriert ihn die Runtime, und der Lazy-JIT übersetzt weiterhin jede Funktion, die
+im geernteten Cache fehlt — eine AOT-APK verliert also nie Kompatibilität.
 
 ## Lizenz & Rechtliches
 

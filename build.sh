@@ -1,6 +1,9 @@
 #!/bin/sh
-# Build Clean-Room Lazy JIT Android APK for Dead Estate in Docker (no PC files needed at build time):
-#   ./build.sh --lazy
+# Build the clean-room Android APK for Dead Estate in Docker (no PC files needed at build time):
+#   ./build.sh --lazy                  prebuilt Lazy-JIT APK (on-device Cranelift JIT)
+#   ./build.sh --aot <cache.bin>       self-build AOT APK: a harvested ARM64 code cache (exported
+#                                      from the launcher) is baked into the assets; the Lazy JIT
+#                                      stays the fallback for functions the cache lacks
 # Optional env: JOBS=8, FORCE=1, IMAGE=deadestate-build,
 #               DEADESTATE_KEYSTORE, DEADESTATE_KEYSTORE_PASSWORD, DEADESTATE_KEY_ALIAS, DEADESTATE_KEY_PASSWORD
 set -e
@@ -21,4 +24,4 @@ exec docker run --rm \
   -e DEADESTATE_KEYSTORE_PASSWORD="${DEADESTATE_KEYSTORE_PASSWORD:-}" \
   -e DEADESTATE_KEY_ALIAS="${DEADESTATE_KEY_ALIAS:-}" \
   -e DEADESTATE_KEY_PASSWORD="${DEADESTATE_KEY_PASSWORD:-}" \
-  "$IMAGE" sh tools/build.sh --lazy
+  "$IMAGE" sh tools/build.sh "$@"

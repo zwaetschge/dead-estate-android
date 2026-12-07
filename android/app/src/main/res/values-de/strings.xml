@@ -66,4 +66,8 @@
     <string name="btn_copy_log">Log kopieren (Diagnose)</string>
     <string name="log_header_title">Dead Estate — Diagnose</string>
     <string name="log_copied">Log in die Zwischenablage kopiert.</string>
+    <string name="btn_aot_export">AOT-Cache exportieren (für Self-Build)</string>
+    <string name="aot_export_none">Noch kein JIT-Cache — das Spiel einmal starten, dann exportieren, um eine AOT-APK zu bauen.</string>
+    <string name="aot_exported">Cache exportiert: %1$s (%2$.1f MB). Einbacken mit: ./build.sh --aot %1$s</string>
+    <string name="aot_export_failed">Cache-Datei konnte nicht geschrieben werden: %1$s</string>
 </resources>

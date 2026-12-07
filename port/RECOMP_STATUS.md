@@ -68,3 +68,18 @@
 - Diagnostics: the GPU is now named from Vulkan (`[android] GPU: Mali-G57 MC2 (ARM) [mali: fixed
   surface]`), surface geometry changes are logged, and **Copy log** filters the `[guest] … (ref
   instance …)` / ogg-decode spam and keeps 800 lines, so the startup lines survive in a report.
+
+## Dual mode: prebuilt Lazy-JIT APK + self-build AOT (v0.2.3)
+
+- `./build.sh --lazy` → `out/DeadEstate-Android-Lazy-<ver>.apk` (unchanged, what the releases carry).
+- `./build.sh --aot <dejit-v1-aarch64-<hash>.bin>` → `out/DeadEstate-Android-AOT-<ver>.apk`: the
+  cache is baked into `assets/jit_cache/` (`tools/build.sh`, arg parsing in `build.sh`), installed to
+  `files/user/jit_cache/` on first start (`JitCache.java`, called from `GameActivity.onCreate` and the
+  launcher), and the Lazy JIT keeps compiling every function it lacks — no `exit code=90` risk.
+- Harvest path: launcher button **Export AOT cache (for self-build)** writes the device-compiled
+  cache via SAF (`ACTION_CREATE_DOCUMENT`), EN/DE strings included.
+- The cache is generated from the builder's own game copy: `.gitignore`d, skipped by
+  `audit-clean-tree.py`, never in a published APK. A cache that does not match the imported
+  `Dead Estate.exe` is ignored by `jit/src/cache.rs` (magic/version/helper-count/PE-size checks).
+- Tested: `--aot` produces an APK containing exactly `assets/jit_cache/<cache>.bin`, `--lazy`
+  contains none; audit PASS; versionCode 5 / 0.2.3.

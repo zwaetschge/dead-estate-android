@@ -48,8 +48,35 @@ Requires Docker (or Linux with Rust + `aarch64-linux-android`, Java 17, Python 3
 
 ```sh
 ./build.sh --lazy
-# Output: out/DeadEstate-Android-Lazy-0.1.0.apk
+# Output: out/DeadEstate-Android-Lazy-<version>.apk   (on-device Cranelift JIT)
 ```
+
+`./build.sh` builds the Docker image on first use, so a fresh clone needs only Docker plus the
+arguments passed through (`JOBS=…`, `DEADESTATE_KEYSTORE…` for your own release key). On Windows use
+Git Bash or WSL2 inside the repository directory.
+
+### Self-Build AOT (harvested ARM64 code cache)
+
+The prebuilt APK compiles the guest code on the device. If you want to skip that (weak/mid-range
+SoCs, instant first start), bake a cache that was compiled once on your own device into your own APK:
+
+1. Install the Lazy APK, import your copy, and play for a while (the JIT cache grows while you play;
+   the launcher status shows its size).
+2. Launcher → **Export AOT cache (for self-build)** → save `dejit-v1-aarch64-<hash>.bin` on the phone
+   or PC.
+3. Build your own APK with that cache inside:
+
+```sh
+./build.sh --aot dejit-v1-aarch64-<hash>.bin
+# Output: out/DeadEstate-Android-AOT-<version>.apk
+```
+
+The cache is baked into `assets/jit_cache/` and installed into `files/user/jit_cache/` on first
+start. It is machine code compiled from **your** game copy, so it never enters this repository
+(`.gitignore`, and `audit-clean-tree.py` skips that directory) and it is **not** part of any
+published APK — only your own build contains it. A cache that does not match your `Dead Estate.exe`
+is ignored by the runtime, and the Lazy JIT keeps compiling every function the harvested cache does
+not contain, so an AOT build never loses compatibility.
 
 ### Pre-Release Clean-Tree Audit
 

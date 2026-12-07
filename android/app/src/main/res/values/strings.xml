@@ -66,4 +66,8 @@
     <string name="btn_copy_log">Copy log (diagnostics)</string>
     <string name="log_header_title">Dead Estate — diagnostics</string>
     <string name="log_copied">Log copied to the clipboard.</string>
+    <string name="btn_aot_export">Export AOT cache (for self-build)</string>
+    <string name="aot_export_none">No JIT cache yet — play the game once, then export it to build an AOT APK.</string>
+    <string name="aot_exported">Cache exported: %1$s (%2$.1f MB). Bake it with: ./build.sh --aot %1$s</string>
+    <string name="aot_export_failed">Could not write the cache file: %1$s</string>
 </resources>
