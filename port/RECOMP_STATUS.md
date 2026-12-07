@@ -39,3 +39,17 @@
   and part of the **Copy log** header (APK/JIT, device, GPU, driver + path, render size, game dir).
 - Build: `versionCode 2` / `0.2.0`, same keystore, v3-signed (v1/v4 off) and 16 KiB-aligned;
   `scripts/audit-clean-tree.py` PASS. No device was connected for the on-device check.
+
+## Mali / Valhall startup crash fix (v0.2.1, GitHub issue #1)
+
+- DXVK 1.9.2 requested `geometryShader`, `depthClamp`, `fillModeNonSolid`, `shaderClipDistance`,
+  `shaderCullDistance` and `textureCompressionBC` unconditionally from feature level 9_1 on.
+  Mali-G52/G57/G76 (MediaTek Dimensity 6080, Tecno Pova 5 Pro) have none of depthClamp,
+  fillModeNonSolid, shaderCullDistance or BC compression, so `checkFeatureSupport()` failed for
+  **every** feature level, DXVK threw `DxvkError` and the app died during startup — independent of
+  how the game data was imported.
+- `gfx/dxvk/prepare.py` now requests each of those features only when the adapter reports it
+  (`supported.core.features.*`) and logs the ones a GPU lacks once ("tm: GPU lacks optional
+  features: …"). Adreno/Turnip/lavapipe support all of them → unchanged there.
+- Verified: full rebuild, patch present in the prepared DXVK source, APK 0.2.1 (`versionCode 3`,
+  same keystore, 16 KiB aligned, audit PASS). **Not verified on Mali hardware** — no device here.

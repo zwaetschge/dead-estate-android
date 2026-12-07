@@ -174,6 +174,33 @@ replace(D, "      enabled.core.features.vertexPipelineStoresAndAtomics        = 
         "    }\n"
         "    return enabled;")
 
+# ---- Mali/Valhall: request only the device features the GPU really has -----------------------
+# DXVK 1.9 asks for depthClamp, fillModeNonSolid, shaderClipDistance, shaderCullDistance and
+# textureCompressionBC unconditionally from feature level 9_1 on, and for geometryShader at the
+# top. Mali-G52/G57/G76 (e.g. MediaTek Dimensity 6080) have none of depthClamp, fillModeNonSolid,
+# shaderCullDistance or BC texture compression, so adapter->checkFeatureSupport() failed for
+# EVERY feature level, DXVK threw DxvkError and the app died before the first frame
+# (GitHub issue #1: "crashes upon startup on a Mali g57"). Requesting each feature only when the
+# adapter reports it keeps vkCreateDevice succeeding; the missing ones are logged once. Adreno,
+# Turnip and lavapipe support them all, so their behaviour is unchanged.
+replace(D, "    enabled.core.features.geometryShader                          = VK_TRUE;",
+        "    // Mali has no geometry stage requirement here (Valhall has GS, older Utgard does not).\n"
+        "    enabled.core.features.geometryShader                          = supported.core.features.geometryShader;")
+for feat in ("depthClamp", "depthBiasClamp", "fillModeNonSolid", "sampleRateShading",
+             "shaderClipDistance", "shaderCullDistance", "textureCompressionBC"):
+    m = re.search(r"\n( +enabled\.core\.features\.%s +)= VK_TRUE;" % feat, (args.output / D).read_text())
+    if not m:
+        raise SystemExit("Patch mismatch: %s: %s" % (D, feat))
+    replace(D, m.group(1) + "= VK_TRUE;", m.group(1) + "= supported.core.features.%s;" % feat)
+replace(D, '      if (!supported.extTransformFeedback.transformFeedback) m += " transformFeedback";',
+        '      if (!supported.extTransformFeedback.transformFeedback) m += " transformFeedback";\n'
+        '      if (!f.depthClamp) m += " depthClamp";\n'
+        '      if (!f.fillModeNonSolid) m += " fillModeNonSolid";\n'
+        '      if (!f.shaderClipDistance) m += " shaderClipDistance";\n'
+        '      if (!f.shaderCullDistance) m += " shaderCullDistance";\n'
+        '      if (!f.textureCompressionBC) m += " textureCompressionBC";\n'
+        '      if (!f.geometryShader) m += " geometryShader";')
+
 # ---- House Party: Win32 waitable objects through the recompiled runtime ---------------------
 # DXVK native has no Win32 events, so the frame latency waitable object (Unity's flip-model
 # swap chain asks for one) threw, and ID3D11DeviceContext3::Flush1 never signalled its event.
