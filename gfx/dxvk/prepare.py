@@ -961,6 +961,56 @@ replace(VP, "    swapInfo.preTransform           = VK_SURFACE_TRANSFORM_IDENTITY
         "    swapInfo.preTransform           = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;\n"
         "#endif\n")
 
+# ---- Present shader gamma: never sample a null gamma texture -----------------------------------
+# dxvk-native never sets a gamma ramp, so DxvkSwapchainBlitter::m_gammaView is null - but the
+# present shaders declare `layout(constant_id = 1) const bool s_gamma_bound = true` and the blitter
+# binds that null 1D combined image sampler on every frame. Sampling an unbound descriptor is
+# undefined: Adreno returns white (looks correct), Mali returns 0, so every presented frame becomes
+# black although the blit runs and the swap chain is healthy - exactly issue #2 on Mali-G57
+# (the magenta HP_TEST_PATTERN clear bypasses the shader and *does* show up, which pinned this down).
+replace("src/dxvk/dxvk_swapchain_blitter.cpp",
+        "    ctx->setSpecConstant(VK_PIPELINE_BIND_POINT_GRAPHICS, 0, srcView->imageInfo().sampleCount);\n"
+        "    ctx->draw(3, 1, 0, 0);\n",
+        "    ctx->setSpecConstant(VK_PIPELINE_BIND_POINT_GRAPHICS, 0, srcView->imageInfo().sampleCount);\n"
+        "    // HP: skip the gamma lookup when no ramp is bound (never on Linux/Android).\n"
+        "    ctx->setSpecConstant(VK_PIPELINE_BIND_POINT_GRAPHICS, 1, m_gammaView != nullptr ? 1u : 0u);\n"
+        "    ctx->draw(3, 1, 0, 0);\n")
+
+# ---- Back buffer probe (HP_BACKBUFFER_PROBE, set by the launcher test-pattern switch) ---------
+# Second half of the black-screen question: does the D3D11 back buffer contain the game's pixels at
+# all? Logs the centre texel of the first three frames.
+SW_PRE2 = "src/d3d11/d3d11_swapchain.cpp"
+replace(SW_PRE2, "      // Resolve back buffer if it is multisampled. We\n",
+        "#ifdef __ANDROID__\n"
+        "      {\n"
+        "        static int s_probeFrames = 0;\n"
+        "        if (getenv(\"HP_BACKBUFFER_PROBE\") && s_probeFrames < 3) {\n"
+        "          s_probeFrames++;\n"
+        "          DxvkBufferCreateInfo bi;\n"
+        "          bi.size   = 4 * 4 * 4;\n"
+        "          bi.usage  = VK_BUFFER_USAGE_TRANSFER_DST_BIT;\n"
+        "          bi.stages = VK_PIPELINE_STAGE_TRANSFER_BIT;\n"
+        "          bi.access = VK_ACCESS_TRANSFER_WRITE_BIT;\n"
+        "          auto rb = m_device->createBuffer(bi,\n"
+        "            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);\n"
+        "          VkExtent3D se = m_swapImageView->image()->info().extent;\n"
+        "          VkExtent2D src = { se.width, se.height };\n"
+        "          m_context->beginRecording(m_device->createCommandList());\n"
+        "          m_context->copyImageToBuffer(rb, 0, 16, 16, m_swapImageView->image(),\n"
+        "            VkImageSubresourceLayers { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },\n"
+        "            VkOffset3D { int32_t(src.width / 2), int32_t(src.height / 2), 0 },\n"
+        "            VkExtent3D { 4, 4, 1 });\n"
+        "          m_device->submitCommandList(m_context->endRecording(), VK_NULL_HANDLE, VK_NULL_HANDLE);\n"
+        "          m_device->waitForIdle();\n"
+        "          const uint8_t* px = reinterpret_cast<const uint8_t*>(rb->mapPtr(0));\n"
+        "          Logger::warn(str::format(\"hp: back buffer probe \", s_probeFrames, \" of 3: \",\n"
+        "            src.width, \"x\", src.height, \" centre BGRA \", int(px[0]), \" \", int(px[1]),\n"
+        "            \" \", int(px[2]), \" \", int(px[3])));\n"
+        "        }\n"
+        "      }\n"
+        "#endif\n"
+        "      // Resolve back buffer if it is multisampled. We\n")
+
 # ---- Diagnostic test pattern (HP_TEST_PATTERN) ----------------------------------------------
 # Splits "the swap chain never reaches the panel" from "DXVK blits a black image": with
 # HP_TEST_PATTERN set (launcher: 'Test pattern'), the game frame is replaced by a magenta clear

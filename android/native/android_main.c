@@ -288,6 +288,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
         snprintf(flag, sizeof flag, "%s/test_pattern", w64_userdir);
         if (access(flag, F_OK) == 0) {
             setenv("HP_TEST_PATTERN", "1", 1);
+            setenv("HP_BACKBUFFER_PROBE", "1", 1);
             w64_log("[android] test pattern enabled (user/test_pattern)");
         }
     }

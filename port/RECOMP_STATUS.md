@@ -156,3 +156,27 @@ anomaly:
 - PanVK still fails to load (`libhardware.so` not found): 0.2.7 logs every preload attempt
   (`[vk] platform preload: N ok, unloadable: …`) so the next report shows whether the vendor libs
   exist at all on this Samsung build.
+
+## Issue #2 root cause (v0.2.7 test pattern) — present shader sampled a null gamma texture
+
+The magenta test pattern **showed up** on the reporter's Mali-G57, and only after the first present
+(the game's first frame). That splits the problem in two halves and settles it:
+
+* surface / Vulkan WSI / compositor path = **works** (magenta gets displayed, with ROTATE_90,
+  INHERIT compositing and pinned extent),
+* the present **blit** = produces black.
+
+Reading `src/dxvk/dxvk_swapchain_blitter.cpp` gives the mechanism: dxvk-native never sets a gamma
+ramp, so `m_gammaView` is null, but the present shaders declare
+`layout(constant_id = 1) const bool s_gamma_bound = true` and the blitter always does
+`bindResourceView(BindingIds::Gamma, m_gammaView, nullptr)` — it samples a **null 1D combined image
+sampler** on every present. Sampling an unbound descriptor is undefined behaviour: Adreno returns
+white (so the image looks correct there), Mali returns 0, which zeroes R/G/B of every presented
+frame -> black screen at 60 fps with working audio.
+
+Fix (v0.2.8): set specialization constant 1 to 0 in `DxvkSwapchainBlitter::draw()` when no gamma
+view is bound, so the shader skips the gamma lookup entirely.
+
+Second diagnostic in the same build: with the test pattern on, the first three frames log
+`hp: back buffer probe N of 3: WxH centre BGRA r g b a` (a 4x4 readback of the D3D11 back buffer),
+which proves whether the game rendered into the back buffer at all.
