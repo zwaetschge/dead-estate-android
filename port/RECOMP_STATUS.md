@@ -198,3 +198,22 @@ v0.2.9 moves the probe to frames 1, 601 and 900 (after the test pattern) and add
 the **presented swap chain image** (TRANSFER_SRC usage added when the surface allows it, read back one
 frame later). The pair decides it: back buffer black + presented black = the game renders nothing on
 Mali; back buffer has pixels + presented black = the present blit/presenter is at fault.
+
+## Issue #2, v0.2.9 report — the single-pixel probes were too coarse
+
+```
+frame 1   back buffer 1024x576 centre BGRA 0 0 0 0 | presented 0 0 0 0
+frame 601 back buffer 1280x576 centre BGRA 0 0 0 0 | presented 0 0 0 0
+frame 900 back buffer 1280x576 centre BGRA 0 0 0 0 | presented 0 0 0 255
+```
+- Frame 900's presented alpha 255 is our opaque present shader working, so the blit runs and writes.
+- The back-buffer readings are centre texels only: Dead Estate's intro/loading frames are dark and
+  GameMaker clears alpha to 0, so "0 0 0 0" at one pixel proves nothing either way.
+- Host reference: `work/shots/menu_009.png` shows the same build rendering the game correctly on the
+  Linux host, so the port's D3D11 path itself is sound.
+
+v0.3.0 replaces the texel probe with a frame-content probe (HP_BACKBUFFER_PROBE, behind the launcher
+test-pattern switch): on frames 1/601/900 it copies the **entire** back buffer and the **entire**
+presented swap chain image into staging buffers and logs `non-black N/M maxRGB r,g,b maxA a`, plus
+DXVK's own `draw calls / render passes / gfx pipelines / presents` counters. That distinguishes
+"game draws nothing" from "game draws, DXVK drops it" from "everything works, panel/compositor".
