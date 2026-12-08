@@ -180,3 +180,21 @@ view is bound, so the shader skips the gamma lookup entirely.
 Second diagnostic in the same build: with the test pattern on, the first three frames log
 `hp: back buffer probe N of 3: WxH centre BGRA r g b a` (a 4x4 readback of the D3D11 back buffer),
 which proves whether the game rendered into the back buffer at all.
+
+## Issue #2, v0.2.8 report — the gamma theory is disproven, probes were too early
+
+- `[dxvk] hp: back buffer probe 1 of 3: 1024x576 centre BGRA 0 0 0 0` — the D3D11 back buffer is
+  fully black (alpha 0 too) at the first presents. Those are startup frames (the game presents before
+  it has drawn), so this is **not** yet proof that the game renders nothing.
+- The 0.2.8 hypothesis (null gamma sampler) is dead: `DxvkGraphicsPipeline::compileGraphicsPipeline`
+  uploads *every* spec constant from `state.sc.specConstants[...]`, which defaults to 0, so
+  `s_gamma_bound` was already compiled out. The explicit `setSpecConstant(1, …)` stays only as
+  documentation.
+- What v0.2.8 *did* establish: with the test pattern the panel is magenta for exactly the first 600
+  presents and black afterwards, i.e. writing into the swap chain image displays, running the present
+  blit does not.
+
+v0.2.9 moves the probe to frames 1, 601 and 900 (after the test pattern) and adds a second probe of
+the **presented swap chain image** (TRANSFER_SRC usage added when the surface allows it, read back one
+frame later). The pair decides it: back buffer black + presented black = the game renders nothing on
+Mali; back buffer has pixels + presented black = the present blit/presenter is at fault.

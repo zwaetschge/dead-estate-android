@@ -962,12 +962,11 @@ replace(VP, "    swapInfo.preTransform           = VK_SURFACE_TRANSFORM_IDENTITY
         "#endif\n")
 
 # ---- Present shader gamma: never sample a null gamma texture -----------------------------------
-# dxvk-native never sets a gamma ramp, so DxvkSwapchainBlitter::m_gammaView is null - but the
-# present shaders declare `layout(constant_id = 1) const bool s_gamma_bound = true` and the blitter
-# binds that null 1D combined image sampler on every frame. Sampling an unbound descriptor is
-# undefined: Adreno returns white (looks correct), Mali returns 0, so every presented frame becomes
-# black although the blit runs and the swap chain is healthy - exactly issue #2 on Mali-G57
-# (the magenta HP_TEST_PATTERN clear bypasses the shader and *does* show up, which pinned this down).
+# dxvk-native never sets a gamma ramp, so DxvkSwapchainBlitter::m_gammaView is null while the present
+# shaders default `s_gamma_bound` to true. DxvkGraphicsPipeline uploads every spec constant from the
+# state array (default 0), so the lookup is already compiled out - this explicit set only makes that
+# guarantee visible and survives a driver that keys pipelines differently. (Measured: 0.2.8 changed
+# nothing, so the null gamma sampler was NOT the black-screen cause.)
 replace("src/dxvk/dxvk_swapchain_blitter.cpp",
         "    ctx->setSpecConstant(VK_PIPELINE_BIND_POINT_GRAPHICS, 0, srcView->imageInfo().sampleCount);\n"
         "    ctx->draw(3, 1, 0, 0);\n",
@@ -976,40 +975,98 @@ replace("src/dxvk/dxvk_swapchain_blitter.cpp",
         "    ctx->setSpecConstant(VK_PIPELINE_BIND_POINT_GRAPHICS, 1, m_gammaView != nullptr ? 1u : 0u);\n"
         "    ctx->draw(3, 1, 0, 0);\n")
 
-# ---- Back buffer probe (HP_BACKBUFFER_PROBE, set by the launcher test-pattern switch) ---------
-# Second half of the black-screen question: does the D3D11 back buffer contain the game's pixels at
-# all? Logs the centre texel of the first three frames.
+# ---- Back buffer + presented image probe (HP_BACKBUFFER_PROBE) -------------------------------
+# Splitting "the game rendered nothing" from "the present blit dropped it". Logs the centre texel of
+# the D3D11 back buffer at frames 1, 200 and 600, and of the *presented swap chain image* at frames
+# 200 and 600 (read back one frame later, after SynchronizePresent() waited for the submission).
 SW_PRE2 = "src/d3d11/d3d11_swapchain.cpp"
+
+# extra members on the swap chain keep the staging buffer alive across frames
+replace("src/d3d11/d3d11_swapchain.h",
+        "    std::vector<Rc<DxvkImageView>> m_imageViews;\n",
+        "    std::vector<Rc<DxvkImageView>> m_imageViews;\n"
+        "\n"
+        "    // HP: black-screen probe state (HP_BACKBUFFER_PROBE)\n"
+        "    Rc<DxvkBuffer> m_probeBuf;\n"
+        "    bool           m_probePending = false;\n")
+
+# log the previous frame's presented image right after the submission was waited for
+replace(SW_PRE2, "      SynchronizePresent();\n",
+        "      SynchronizePresent();\n"
+        "#ifdef __ANDROID__\n"
+        "      if (getenv(\"HP_BACKBUFFER_PROBE\") && m_probePending && m_probeBuf != nullptr) {\n"
+        "        m_probePending = false;\n"
+        "        const uint8_t* pp = reinterpret_cast<const uint8_t*>(m_probeBuf->mapPtr(0));\n"
+        "        Logger::warn(str::format(\"hp: presented image probe: centre BGRA \",\n"
+        "          int(pp[0]), \" \", int(pp[1]), \" \", int(pp[2]), \" \", int(pp[3])));\n"
+        "      }\n"
+        "#endif\n", 2)
+
+# back buffer readback at frames 1, 200, 600
 replace(SW_PRE2, "      // Resolve back buffer if it is multisampled. We\n",
         "#ifdef __ANDROID__\n"
-        "      {\n"
-        "        static int s_probeFrames = 0;\n"
-        "        if (getenv(\"HP_BACKBUFFER_PROBE\") && s_probeFrames < 3) {\n"
-        "          s_probeFrames++;\n"
-        "          DxvkBufferCreateInfo bi;\n"
-        "          bi.size   = 4 * 4 * 4;\n"
-        "          bi.usage  = VK_BUFFER_USAGE_TRANSFER_DST_BIT;\n"
-        "          bi.stages = VK_PIPELINE_STAGE_TRANSFER_BIT;\n"
-        "          bi.access = VK_ACCESS_TRANSFER_WRITE_BIT;\n"
-        "          auto rb = m_device->createBuffer(bi,\n"
-        "            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);\n"
-        "          VkExtent3D se = m_swapImageView->image()->info().extent;\n"
-        "          VkExtent2D src = { se.width, se.height };\n"
-        "          m_context->beginRecording(m_device->createCommandList());\n"
-        "          m_context->copyImageToBuffer(rb, 0, 16, 16, m_swapImageView->image(),\n"
-        "            VkImageSubresourceLayers { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },\n"
-        "            VkOffset3D { int32_t(src.width / 2), int32_t(src.height / 2), 0 },\n"
-        "            VkExtent3D { 4, 4, 1 });\n"
-        "          m_device->submitCommandList(m_context->endRecording(), VK_NULL_HANDLE, VK_NULL_HANDLE);\n"
-        "          m_device->waitForIdle();\n"
-        "          const uint8_t* px = reinterpret_cast<const uint8_t*>(rb->mapPtr(0));\n"
-        "          Logger::warn(str::format(\"hp: back buffer probe \", s_probeFrames, \" of 3: \",\n"
-        "            src.width, \"x\", src.height, \" centre BGRA \", int(px[0]), \" \", int(px[1]),\n"
-        "            \" \", int(px[2]), \" \", int(px[3])));\n"
-        "        }\n"
+        "      static int s_probeFrame = 0;\n"
+        "      s_probeFrame++;\n"
+        "      bool probeNow = getenv(\"HP_BACKBUFFER_PROBE\") != nullptr\n"
+        "        && (s_probeFrame == 1 || s_probeFrame == 601 || s_probeFrame == 900);\n"
+        "      if (probeNow) {\n"
+        "        DxvkBufferCreateInfo bi;\n"
+        "        bi.size   = 4 * 4 * 4;\n"
+        "        bi.usage  = VK_BUFFER_USAGE_TRANSFER_DST_BIT;\n"
+        "        bi.stages = VK_PIPELINE_STAGE_TRANSFER_BIT;\n"
+        "        bi.access = VK_ACCESS_TRANSFER_WRITE_BIT;\n"
+        "        auto rb = m_device->createBuffer(bi,\n"
+        "          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);\n"
+        "        VkExtent3D se = m_swapImageView->image()->info().extent;\n"
+        "        m_context->beginRecording(m_device->createCommandList());\n"
+        "        m_context->copyImageToBuffer(rb, 0, 16, 16, m_swapImageView->image(),\n"
+        "          VkImageSubresourceLayers { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },\n"
+        "          VkOffset3D { int32_t(se.width / 2), int32_t(se.height / 2), 0 },\n"
+        "          VkExtent3D { 4, 4, 1 });\n"
+        "        m_device->submitCommandList(m_context->endRecording(), VK_NULL_HANDLE, VK_NULL_HANDLE);\n"
+        "        m_device->waitForIdle();\n"
+        "        const uint8_t* px = reinterpret_cast<const uint8_t*>(rb->mapPtr(0));\n"
+        "        Logger::warn(str::format(\"hp: back buffer probe frame \", s_probeFrame, \": \",\n"
+        "          se.width, \"x\", se.height, \" centre BGRA \", int(px[0]), \" \", int(px[1]),\n"
+        "          \" \", int(px[2]), \" \", int(px[3])));\n"
         "      }\n"
         "#endif\n"
         "      // Resolve back buffer if it is multisampled. We\n")
+
+# after the blit: read the presented image back on the probe frames
+replace(SW_PRE2, "      if (m_hud != nullptr)\n        m_hud->render(m_context, info.format, info.imageExtent);\n",
+        "      if (m_hud != nullptr)\n        m_hud->render(m_context, info.format, info.imageExtent);\n"
+        "#ifdef __ANDROID__\n"
+        "      if (probeNow) {\n"
+        "        if (m_probeBuf == nullptr) {\n"
+        "          DxvkBufferCreateInfo pbi;\n"
+        "          pbi.size   = 4 * 4 * 4;\n"
+        "          pbi.usage  = VK_BUFFER_USAGE_TRANSFER_DST_BIT;\n"
+        "          pbi.stages = VK_PIPELINE_STAGE_TRANSFER_BIT;\n"
+        "          pbi.access = VK_ACCESS_TRANSFER_WRITE_BIT;\n"
+        "          m_probeBuf = m_device->createBuffer(pbi,\n"
+        "            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);\n"
+        "        }\n"
+        "        VkExtent3D de = m_imageViews.at(imageIndex)->image()->info().extent;\n"
+        "        m_context->copyImageToBuffer(m_probeBuf, 0, 16, 16,\n"
+        "          m_imageViews.at(imageIndex)->image(),\n"
+        "          VkImageSubresourceLayers { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },\n"
+        "          VkOffset3D { int32_t(de.width / 2), int32_t(de.height / 2), 0 },\n"
+        "          VkExtent3D { 4, 4, 1 });\n"
+        "        m_probePending = true;\n"
+        "      }\n"
+        "#endif\n")
+
+# the swap chain must be readable for the presented-image probe (only where the surface allows it)
+replace("src/vulkan/vulkan_presenter.cpp",
+        "    swapInfo.imageUsage             = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT\n"
+        "                                    | VK_IMAGE_USAGE_TRANSFER_DST_BIT;\n",
+        "    swapInfo.imageUsage             = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT\n"
+        "                                    | VK_IMAGE_USAGE_TRANSFER_DST_BIT;\n"
+        "#ifdef __ANDROID__\n"
+        "    if (getenv(\"HP_BACKBUFFER_PROBE\") && (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))\n"
+        "      swapInfo.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;\n"
+        "#endif\n")
 
 # ---- Diagnostic test pattern (HP_TEST_PATTERN) ----------------------------------------------
 # Splits "the swap chain never reaches the panel" from "DXVK blits a black image": with
