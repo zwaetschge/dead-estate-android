@@ -83,7 +83,12 @@ int hp_wsi_has_window(void) { std::lock_guard<std::mutex> l(g_mu); return g_wind
 void hp_wsi_set_screen(uint32_t w, uint32_t h) {
     std::lock_guard<std::mutex> l(g_mu);
     g_screen_w = w; g_screen_h = h; g_screen_fixed = true;
-    if (g_window && ANativeWindow_setBuffersGeometry(g_window, (int32_t)w, (int32_t)h, 0) == 0) {
+    // The swap chain DXVK creates is R8G8B8A8_UNORM (the driver's first surface format), so the
+    // window buffers must be RGBA_8888 too: format 0 only means "keep the current format", and on
+    // the reporter's device that was WINDOW_FORMAT_RGB_565 (getFormat() == 4), a format a Vulkan
+    // swap chain cannot present into.
+    if (g_window && ANativeWindow_setBuffersGeometry(g_window, (int32_t)w, (int32_t)h,
+                                                    WINDOW_FORMAT_RGBA_8888) == 0) {
         g_buf_w = w; g_buf_h = h;
     }
 }
@@ -104,7 +109,8 @@ void* hp_wsi_set_window(ANativeWindow* window) {
         if (window) {
             ANativeWindow_acquire(window);
             if (g_screen_fixed) {
-                ANativeWindow_setBuffersGeometry(window, (int32_t)g_screen_w, (int32_t)g_screen_h, 0);
+                ANativeWindow_setBuffersGeometry(window, (int32_t)g_screen_w, (int32_t)g_screen_h,
+                                                 WINDOW_FORMAT_RGBA_8888);
                 g_buf_w = g_screen_w; g_buf_h = g_screen_h;
             } else {
                 g_screen_w = (uint32_t)ANativeWindow_getWidth(window);
@@ -283,7 +289,8 @@ void resizeWindow(HWND window, DxvkWindowState*, uint32_t w, uint32_t h) {
         }
         return;
     }
-    if (g_window && window && ANativeWindow_setBuffersGeometry(g_window, (int32_t)w, (int32_t)h, 0) == 0) {
+    if (g_window && window && ANativeWindow_setBuffersGeometry(g_window, (int32_t)w, (int32_t)h,
+                                                              WINDOW_FORMAT_RGBA_8888) == 0) {
         g_buf_w = w; g_buf_h = h;
         w64_log("[android] surface geometry %ux%u", w, h);
     }

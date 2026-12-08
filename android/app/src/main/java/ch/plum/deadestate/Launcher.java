@@ -134,6 +134,25 @@ public class Launcher extends Activity {
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_FULL_RES, on).apply());
         col.addView(fullRes);
 
+        // Black-screen diagnostics: present a magenta image instead of the game frame, so a report
+        // tells a broken surface path (still black) from a black DXVK blit (magenta).
+        CheckBox testPattern = new CheckBox(this);
+        testPattern.setText(getString(R.string.chk_test_pattern));
+        testPattern.setTextColor(Color.rgb(238, 234, 244));
+        testPattern.setPadding(dp(4), dp(6), 0, 0);
+        File patternFlag = new File(userDir(this), "test_pattern");
+        testPattern.setChecked(patternFlag.isFile());
+        testPattern.setOnCheckedChangeListener((v, on) -> {
+            try {
+                if (on) new File(userDir(this), "test_pattern").createNewFile();
+                else //noinspection ResultOfMethodCallIgnored
+                    new File(userDir(this), "test_pattern").delete();
+            } catch (Exception e) {
+                toast(getString(R.string.log_export_failed, String.valueOf(e.getMessage())));
+            }
+        });
+        col.addView(testPattern);
+
         // ---- Vulkan driver: Auto | System | Custom (<imported driver>) ----
         TextView drvTitle = new TextView(this);
         drvTitle.setText(R.string.vk_driver);

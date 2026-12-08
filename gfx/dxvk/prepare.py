@@ -961,6 +961,28 @@ replace(VP, "    swapInfo.preTransform           = VK_SURFACE_TRANSFORM_IDENTITY
         "    swapInfo.preTransform           = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;\n"
         "#endif\n")
 
+# ---- Diagnostic test pattern (HP_TEST_PATTERN) ----------------------------------------------
+# Splits "the swap chain never reaches the panel" from "DXVK blits a black image": with
+# HP_TEST_PATTERN set (launcher: 'Test pattern'), the game frame is replaced by a magenta clear
+# of the swap chain image. Magenta on screen => the WSI works and the blit is the problem;
+# still black => the surface/compositor path is broken.
+SW_PRE = "src/d3d11/d3d11_swapchain.cpp"
+replace(SW_PRE, "      m_blitter->presentImage(m_context.ptr(),\n        m_imageViews.at(imageIndex), VkRect2D(),\n        m_swapImageView, VkRect2D());\n",
+        "      static const bool s_testPattern = getenv(\"HP_TEST_PATTERN\") != nullptr;\n"
+        "      static int s_testFrames = 0;\n"
+        "      if (s_testPattern && s_testFrames++ < 600) {\n"
+        "        if (s_testFrames == 1)\n"
+        "          Logger::warn(\"hp: HP_TEST_PATTERN active - presenting a magenta test image\");\n"
+        "        VkClearValue clear;\n"
+        "        clear.color = { { 1.0f, 0.0f, 1.0f, 1.0f } };\n"
+        "        m_context->clearImageView(m_imageViews.at(imageIndex), VkOffset3D(),\n"
+        "          VkExtent3D { info.imageExtent.width, info.imageExtent.height, 1 },\n"
+        "          VK_IMAGE_ASPECT_COLOR_BIT, clear);\n"
+        "      } else {\n"
+        "      m_blitter->presentImage(m_context.ptr(),\n        m_imageViews.at(imageIndex), VkRect2D(),\n"
+        "        m_swapImageView, VkRect2D());\n"
+        "      }\n")
+
 # ---- Opaque present: alpha 1.0 regardless of the back buffer alpha ----------------------------
 # GameMaker never writes a meaningful alpha into its back buffer; INHERIT then composites nothing.
 for shader in ("dxvk_present_frag.frag", "dxvk_present_frag_blit.frag",

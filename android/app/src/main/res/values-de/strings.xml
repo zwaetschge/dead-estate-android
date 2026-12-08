@@ -73,4 +73,5 @@
     <string name="btn_export_log">Log für GitHub exportieren</string>
     <string name="log_exported">Log gespeichert (%1$d KB) — die Datei an das GitHub-Issue anhängen.</string>
     <string name="log_export_failed">Log-Datei konnte nicht gespeichert werden: %1$s</string>
+    <string name="chk_test_pattern">Testbild (Blackscreen-Diagnose): Magenta statt des Spiels</string>
 </resources>

@@ -205,13 +205,18 @@ static int load_driver(const char *libpath, const char *label, const char *userd
         "/vendor/lib64/libhidlbase.so", "/system/lib64/libhidlbase.so",
     };
     int preloaded = 0;
+    char tried[512] = "";
     for (size_t i = 0; i < sizeof kPlatformLibs / sizeof kPlatformLibs[0]; i++) {
         if (dlopen(kPlatformLibs[i], RTLD_NOW | RTLD_GLOBAL)) preloaded++;
+        else if (access(kPlatformLibs[i], R_OK) == 0) {
+            size_t used = strlen(tried);
+            snprintf(tried + used, sizeof tried - used, " %s", kPlatformLibs[i]);
+        }
     }
+    if (preloaded || tried[0])
+        w64_log("[vk] platform preload: %d ok, unloadable:%s", preloaded, tried[0] ? tried : " none");
     void *h = dlopen(libpath, RTLD_NOW | RTLD_LOCAL);
-    if (h && preloaded)
-        w64_log("[vk] custom driver %s: preloaded %d platform libraries (libhardware/libcutils)",
-                label, preloaded);
+
     if (!h) {
         const char *err = dlerror();
         set_summary("system fallback (dlopen failed) %s %s", label, err ? err : "unknown");

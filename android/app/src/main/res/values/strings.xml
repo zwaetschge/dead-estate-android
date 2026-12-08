@@ -73,4 +73,5 @@
     <string name="btn_export_log">Export log (GitHub)</string>
     <string name="log_exported">Log saved (%1$d KB) — attach the file to the GitHub issue.</string>
     <string name="log_export_failed">Could not save the log file: %1$s</string>
+    <string name="chk_test_pattern">Test pattern (diagnose black screen): magenta instead of the game</string>
 </resources>

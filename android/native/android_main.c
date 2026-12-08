@@ -281,6 +281,16 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
         }
     }
     char logp[1200];
+    /* Launcher diagnostics: a marker file turns on the magenta present test pattern, which tells
+       a broken surface path (still black) from a black DXVK blit (magenta). */
+    {
+        char flag[1100];
+        snprintf(flag, sizeof flag, "%s/test_pattern", w64_userdir);
+        if (access(flag, F_OK) == 0) {
+            setenv("HP_TEST_PATTERN", "1", 1);
+            w64_log("[android] test pattern enabled (user/test_pattern)");
+        }
+    }
     snprintf(logp, sizeof logp, "%s/runtime.log", w64_userdir);
     unlink(logp);
     setenv("W64_LOGFILE", logp, 0);

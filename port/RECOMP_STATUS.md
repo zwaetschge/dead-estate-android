@@ -133,3 +133,26 @@ anomaly:
   `/vendor/lib64` (libhardware, libcutils, libsync, libhidlbase) are now pre-loaded with
   `RTLD_GLOBAL` before the custom driver is dlopen'ed (`runtime/src/vk_driver.c`), which is what
   makes Android-built Mesa PanVK packs loadable without libadrenotools.
+
+## Issue #2, third report (v0.2.6 log) — preTransform was real, blackness is elsewhere
+
+```
+[android] window 1280x576 format 4 (buffers geometry 1280x576)   <- WINDOW_FORMAT_RGB_565!
+[vk] transform: current 0x2 supported 0x1ff                     <- ROTATE_90, all transforms
+[vk] present: ... compositeAlpha 0x8 (supported 0x8)             <- INHERIT only
+(no [vk] vkQueuePresentKHR lines at all)                         <- presents are VK_SUCCESS now
+```
+- 0.2.6 removed the per-frame `VK_SUBOPTIMAL_KHR`: with `preTransform = ROTATE_90` the swap chain
+  matches the surface, so `vkQueuePresentKHR` succeeds on every frame. The screen stays black all
+  the same, so the WSI-side properties are no longer the suspect.
+- New suspect: `ANativeWindow_getFormat() == 4` = `WINDOW_FORMAT_RGB_565` while the swap chain is
+  `R8G8B8A8_UNORM`. `ANativeWindow_setBuffersGeometry(w, h, 0)` only means "keep the current
+  format", and this device's queue sat on 565. 0.2.7 requests `WINDOW_FORMAT_RGBA_8888` explicitly.
+- 0.2.7 also adds a decisive diagnostic instead of more guessing: launcher checkbox
+  **Test pattern (diagnose black screen)** → `user/test_pattern` → `HP_TEST_PATTERN=1` →
+  `D3D11SwapChain` clears the swap chain image to magenta for the first 600 frames instead of
+  blitting the game frame. Magenta on the panel = WSI/compositor fine, the DXVK blit is black;
+  still black = the surface path itself is broken.
+- PanVK still fails to load (`libhardware.so` not found): 0.2.7 logs every preload attempt
+  (`[vk] platform preload: N ok, unloadable: …`) so the next report shows whether the vendor libs
+  exist at all on this Samsung build.
