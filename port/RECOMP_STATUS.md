@@ -217,3 +217,25 @@ test-pattern switch): on frames 1/601/900 it copies the **entire** back buffer a
 presented swap chain image into staging buffers and logs `non-black N/M maxRGB r,g,b maxA a`, plus
 DXVK's own `draw calls / render passes / gfx pipelines / presents` counters. That distinguishes
 "game draws nothing" from "game draws, DXVK drops it" from "everything works, panel/compositor".
+
+## Issue #2 v0.3.0 frame probe + Issue #3 portrait regression (v0.3.1)
+
+v0.3.0 whole-frame probe (test pattern on, frames 1/601/900):
+```
+engine frame 601: draw calls 5213 render passes 5404 gfx pipelines 9 presents 600
+back buffer frame 601 1280x576: non-black 0/11520 maxRGB 0,0,0 maxA 0
+engine frame 900: draw calls 9044 ... | back buffer: non-black 0/11520 maxRGB 0,0,0 maxA 0
+```
+So the guest issues thousands of draw calls but **not one pixel of the D3D11 back buffer is
+written** on Mali — not even a clear colour (alpha 0 everywhere). The present path is fine, the
+rendering is not producing output. Next probe is therefore draw state, not pixels.
+
+Issue #3 (Tab A9+ / Adreno 619): stuck in portrait since 0.2.6 - that is exactly the release that
+honoured `surfaceCapabilities.currentTransform` (ROTATE_90 on that tablet), so the driver rotated the
+image a second time. Reverted to `VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR`; the transform is only
+logged now. The per-frame `VK_SUBOPTIMAL_KHR` on Mali that motivated the change was decorative - the
+black screen stayed - so nothing is lost.
+
+v0.3.1 adds `HP_DRAW_PROBE` (enabled together with the test-pattern switch): the first ten draws log
+`[draw] #N verts topo rt WxH vp WxH@x,y vs fs` and any draw that DXVK's state machine refuses to
+emit is logged as `[draw] DXVK state machine skipped a draw of N vertices`.

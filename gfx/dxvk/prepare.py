@@ -953,13 +953,14 @@ replace(VP, "    VkResult status = m_vkd->vkQueuePresentKHR(m_device.queue, &inf
 # Mali answers every present with VK_SUBOPTIMAL_KHR (1000001003, exactly what issue #2's log shows
 # from the very first frame) and composites nothing. Use the surface's transform when the driver
 # lists it.
+# 0.2.6 honoured surfaceCapabilities.currentTransform to get rid of Mali's per-frame
+# VK_SUBOPTIMAL_KHR. That was a dead end (the black screen stayed, so the suboptimal result was
+# cosmetic) and it broke orientation on tablets whose surface reports ROTATE_90 while the app is
+# already landscape: the driver rotated the image again and the game came out portrait (issue #3,
+# Tab A9+ / Adreno 619). preTransform stays IDENTITY; the value is logged for the record only.
 replace(VP, "    swapInfo.preTransform           = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;\n",
-        "#ifdef __ANDROID__\n"
-        "    swapInfo.preTransform = (caps.supportedTransforms & caps.currentTransform)\n"
-        "      ? caps.currentTransform : VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;\n"
-        "#else\n"
-        "    swapInfo.preTransform           = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;\n"
-        "#endif\n")
+        "    // HP: IDENTITY on purpose - see issue #3 (portrait regression with currentTransform).\n"
+        "    swapInfo.preTransform           = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;\n")
 
 # ---- Present shader gamma: never sample a null gamma texture -----------------------------------
 # dxvk-native never sets a gamma ramp, so DxvkSwapchainBlitter::m_gammaView is null while the present
@@ -1107,6 +1108,56 @@ replace("src/vulkan/vulkan_presenter.cpp",
         "    if (getenv(\"HP_BACKBUFFER_PROBE\") && (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))\n"
         "      swapInfo.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;\n"
         "#endif\n")
+
+# ---- Draw state probe (HP_DRAW_PROBE) --------------------------------------------------------
+# Issue #2's frame probe shows thousands of draw calls and a completely empty back buffer, so the
+# question is whether DXVK issues the draws at all and in which state. Logs the first ten draws
+# (topology, render target, viewport, shaders bound) and every draw that DXVK's state machine
+# refuses to emit.
+DC = "src/dxvk/dxvk_context.cpp"
+replace(DC, '#include "dxvk_context.h"\n',
+        '#include "dxvk_context.h"\n'
+        '\n'
+        '#ifdef __ANDROID__\n'
+        'extern "C" void w64_log(const char* fmt, ...);\n'
+        '#endif\n', 1)
+replace(DC, "    if (this->commitGraphicsState<false, false>()) {\n"
+            "      m_cmd->cmdDraw(\n"
+            "        vertexCount, instanceCount,\n"
+            "        firstVertex, firstInstance);\n"
+            "    }\n",
+        "#ifdef __ANDROID__\n"
+        "    {\n"
+        "      static int s_drawProbe = 0;\n"
+        "      if (s_drawProbe < 10 && getenv(\"HP_DRAW_PROBE\")) {\n"
+        "        s_drawProbe++;\n"
+        "        auto& rt = m_state.om.renderTargets.color[0];\n"
+        "        w64_log(\"[draw] #%d %u verts topo %d rt %dx%d vp %.0fx%.0f@%.0f,%.0f vs %d fs %d\",\n"
+        "          s_drawProbe, vertexCount, int(m_state.gp.state.ia.primitiveTopology()),\n"
+        "          rt.view.ptr() ? int(rt.view->imageInfo().extent.width) : -1,\n"
+        "          rt.view.ptr() ? int(rt.view->imageInfo().extent.height) : -1,\n"
+        "          m_state.vp.viewports[0].width, m_state.vp.viewports[0].height,\n"
+        "          m_state.vp.viewports[0].x, m_state.vp.viewports[0].y,\n"
+        "          int(m_state.gp.shaders.vs.ptr() != nullptr),\n"
+        "          int(m_state.gp.shaders.fs.ptr() != nullptr));\n"
+        "      }\n"
+        "    }\n"
+        "#endif\n"
+        "    bool hpEmitted = this->commitGraphicsState<false, false>();\n"
+        "#ifdef __ANDROID__\n"
+        "    if (!hpEmitted) {\n"
+        "      static int s_drawSkipped = 0;\n"
+        "      if (s_drawSkipped < 10 && getenv(\"HP_DRAW_PROBE\")) {\n"
+        "        s_drawSkipped++;\n"
+        "        w64_log(\"[draw] DXVK state machine skipped a draw of %u vertices\", vertexCount);\n"
+        "      }\n"
+        "    }\n"
+        "#endif\n"
+        "    if (hpEmitted) {\n"
+        "      m_cmd->cmdDraw(\n"
+        "        vertexCount, instanceCount,\n"
+        "        firstVertex, firstInstance);\n"
+        "    }\n")
 
 # ---- Diagnostic test pattern (HP_TEST_PATTERN) ----------------------------------------------
 # Splits "the swap chain never reaches the panel" from "DXVK blits a black image": with
