@@ -258,3 +258,11 @@ and logs, when `HP_DRAW_PROBE` is on:
 - `[draw] back buffer is WxH (created and cleared to 0,0,0,0)`
 - `[draw] back buffer bound as render target` (max 5)
 - `[draw] draw into the back buffer` (max 5)
+
+### v0.3.3 — copy/blit/resolve hooks
+
+0.3.2 covered render-target binding and draws only. If the engine composites the application surface
+with `CopyResource`/`StretchRect` (a copy, not a draw), the probe would stay silent for the wrong
+reason. v0.3.3 adds `hp_note_image_write()` to `DxvkContext::copyImage`, `blitImage` and
+`resolveImage`, so any image write into the back buffer is logged as
+`[draw] <op> writes the back buffer`.

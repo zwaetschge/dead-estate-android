@@ -1180,6 +1180,12 @@ replace(DW, '#include "dxvk_context.h"\n',
         '  return i.ptr() && g_hpBackbufferImage\n'
         '      && i.ptr() == reinterpret_cast<DxvkImage*>(g_hpBackbufferImage);\n'
         '}\n'
+        'static void hp_note_image_write(const char* what, const Rc<DxvkImage>& img) {\n'
+        '  if (hp_is_backbuffer_image(img)) {\n'
+        '    static int s_n = 0;\n'
+        '    if (s_n < 5) { s_n++; w64_log(\"[draw] %s writes the back buffer\", what); }\n'
+        '  }\n'
+        '}\n'
         '}\n'
         '#endif\n', 1)
 
@@ -1221,6 +1227,25 @@ replace(DW, "    if (hpEmitted) {\n      m_cmd->cmdDraw(\n",
         "    }\n"
         "#endif\n"
         "    if (hpEmitted) {\n      m_cmd->cmdDraw(\n")
+
+
+# Copies/blits/resolves that write the back buffer: if the engine composites the application surface
+# with CopyResource/StretchRect instead of a draw, it shows up here (issue #2).
+_HP_DST_HOOK = '#ifdef __ANDROID__\n    hp_note_image_write("%s", dstImage);\n#endif\n'
+
+replace(DW,
+        "    this->prepareImage(m_execBarriers, dstImage, vk::makeSubresourceRange(region.dstSubresource));\n",
+        _HP_DST_HOOK % "blitImage" +
+        "    this->prepareImage(m_execBarriers, dstImage, vk::makeSubresourceRange(region.dstSubresource));\n", 1)
+replace(DW,
+        "    if (this->copyImageClear(dstImage, dstSubresource, dstOffset, extent, srcImage, srcSubresource))\n",
+        _HP_DST_HOOK % "copyImage" +
+        "    if (this->copyImageClear(dstImage, dstSubresource, dstOffset, extent, srcImage, srcSubresource))\n", 1)
+replace(DW,
+        "    if (format == VK_FORMAT_UNDEFINED)\n",
+        _HP_DST_HOOK % "resolveImage" +
+        "    if (format == VK_FORMAT_UNDEFINED)\n", 1)
+
 
 # ---- Diagnostic test pattern (HP_TEST_PATTERN) ----------------------------------------------
 # Splits "the swap chain never reaches the panel" from "DXVK blits a black image": with
