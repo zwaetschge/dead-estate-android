@@ -1159,6 +1159,69 @@ replace(DC, "    if (this->commitGraphicsState<false, false>()) {\n"
         "        firstVertex, firstInstance);\n"
         "    }\n")
 
+# ---- Back buffer write probe (HP_DRAW_PROBE) --------------------------------------------------
+# 0.3.1 shows the guest drawing into 480x270 and 1024x576 render targets while the 1280x576 D3D11
+# back buffer stays exactly as CreateBackBuffer() cleared it (alpha 0 everywhere). So the question is
+# whether anything ever binds/writes the back buffer at all, and through which operation. The image
+# pointer is published here and checked in the context's RT bind / copy / blit / resolve paths.
+DW = "src/dxvk/dxvk_context.cpp"
+replace(DW, '#include "dxvk_context.h"\n',
+        '#include "dxvk_context.h"\n'
+        '\n'
+        '#ifdef __ANDROID__\n'
+        'extern "C" void w64_log(const char* fmt, ...);\n'
+        'extern "C" void* g_hpBackbufferImage;\n'
+        'namespace dxvk {\n'
+        'static inline bool hp_is_backbuffer(const Rc<DxvkImageView>& v) {\n'
+        '  return v.ptr() && g_hpBackbufferImage\n'
+        '      && v->image().ptr() == reinterpret_cast<DxvkImage*>(g_hpBackbufferImage);\n'
+        '}\n'
+        'static inline bool hp_is_backbuffer_image(const Rc<DxvkImage>& i) {\n'
+        '  return i.ptr() && g_hpBackbufferImage\n'
+        '      && i.ptr() == reinterpret_cast<DxvkImage*>(g_hpBackbufferImage);\n'
+        '}\n'
+        '}\n'
+        '#endif\n', 1)
+
+# publish the back buffer image pointer + log that it was cleared
+replace("src/d3d11/d3d11_swapchain.cpp",
+        "    m_swapImage = GetCommonTexture(m_backBuffer)->GetImage();\n",
+        "    m_swapImage = GetCommonTexture(m_backBuffer)->GetImage();\n"
+        "#ifdef __ANDROID__\n"
+        "    g_hpBackbufferImage = m_swapImage.ptr();\n"
+        "    w64_log(\"[draw] back buffer is %ux%u (created and cleared to 0,0,0,0)\",\n"
+        "      m_swapImage->info().extent.width, m_swapImage->info().extent.height);\n"
+        "#endif\n")
+
+replace("src/d3d11/d3d11_swapchain.cpp",
+        '#include "d3d11_swapchain.h"\n',
+        '#include "d3d11_swapchain.h"\n'
+        '\n'
+        '#ifdef __ANDROID__\n'
+        'extern "C" void* g_hpBackbufferImage;\n'
+        '#endif\n', 1)
+
+# RT binding of the back buffer
+replace(DW, "    // Set up default render pass ops\n    m_state.om.renderTargets = targets;\n",
+        "    // Set up default render pass ops\n    m_state.om.renderTargets = targets;\n"
+        "#ifdef __ANDROID__\n"
+        "    if (getenv(\"HP_DRAW_PROBE\") && hp_is_backbuffer(targets.color[0].view)) {\n"
+        "      static int s_bind = 0;\n"
+        "      if (s_bind < 5) { s_bind++; w64_log(\"[draw] back buffer bound as render target\"); }\n"
+        "    }\n"
+        "#endif\n")
+
+# draw into the back buffer
+replace(DW, "    if (hpEmitted) {\n      m_cmd->cmdDraw(\n",
+        "#ifdef __ANDROID__\n"
+        "    if (hpEmitted && getenv(\"HP_DRAW_PROBE\")\n"
+        "     && hp_is_backbuffer(m_state.om.renderTargets.color[0].view)) {\n"
+        "      static int s_drawBB = 0;\n"
+        "      if (s_drawBB < 5) { s_drawBB++; w64_log(\"[draw] draw into the back buffer\"); }\n"
+        "    }\n"
+        "#endif\n"
+        "    if (hpEmitted) {\n      m_cmd->cmdDraw(\n")
+
 # ---- Diagnostic test pattern (HP_TEST_PATTERN) ----------------------------------------------
 # Splits "the swap chain never reaches the panel" from "DXVK blits a black image": with
 # HP_TEST_PATTERN set (launcher: 'Test pattern'), the game frame is replaced by a magenta clear

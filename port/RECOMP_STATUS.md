@@ -239,3 +239,22 @@ black screen stayed - so nothing is lost.
 v0.3.1 adds `HP_DRAW_PROBE` (enabled together with the test-pattern switch): the first ten draws log
 `[draw] #N verts topo rt WxH vp WxH@x,y vs fs` and any draw that DXVK's state machine refuses to
 emit is logged as `[draw] DXVK state machine skipped a draw of N vertices`.
+
+### v0.3.2 — which operation (if any) writes the back buffer
+
+v0.3.1's draw-state log (issue #2, Mali-G57):
+```
+[draw] #3 6 verts topo 3 rt 1024x576 vp 1024x-576@0,576 vs 1 fs 1
+[draw] #5 4 verts topo 4 rt 480x270  vp 480x-270@0,270  vs 1 fs 1
+engine frame 900: draw calls 8236 ... | back buffer: non-black 0/11520
+```
+Draws are emitted correctly (negative viewport height is DXVK's y-flip, normal), but every one of
+them targets the game's own 480x270 / 1024x576 surfaces. Nothing targets the 1280x576 back buffer
+that `CreateBackBuffer()` clears to (0,0,0,0) — hence alpha 0 everywhere and a black screen while
+audio and the present path work.
+
+v0.3.2 publishes the back buffer image pointer (`g_hpBackbufferImage`, set in `CreateBackBuffer`)
+and logs, when `HP_DRAW_PROBE` is on:
+- `[draw] back buffer is WxH (created and cleared to 0,0,0,0)`
+- `[draw] back buffer bound as render target` (max 5)
+- `[draw] draw into the back buffer` (max 5)

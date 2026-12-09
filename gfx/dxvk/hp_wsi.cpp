@@ -64,6 +64,9 @@ void* hp_wsi_window_handle(void) { std::lock_guard<std::mutex> l(g_mu); return g
 // launcher imported. runtime/src/vk_driver.c owns and sets the pointer; this is the typed
 // accessor DXVK's patched vulkan_loader.cpp and the surface creation below call.
 extern "C" int ds_vk_is_mali(void);            // runtime/src/vk_driver.c: Vulkan vendor probe
+// D3D11 back buffer image (set by DXVK's swap chain create): lets the render/copy paths log
+// writes to it when HP_DRAW_PROBE is on (issue #2).
+extern "C" void* g_hpBackbufferImage = nullptr;
 void w64_log(const char* fmt, ...);             // runtime log + logcat
 extern "C" void* dxvkAndroidGetInstanceProcAddrRaw(void);
 extern "C" PFN_vkGetInstanceProcAddr dxvkAndroidGetInstanceProcAddr(void) {
