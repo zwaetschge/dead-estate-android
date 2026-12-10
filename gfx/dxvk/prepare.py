@@ -1068,6 +1068,26 @@ replace(SW_PRE2, "      // Resolve back buffer if it is multisampled. We\n",
         "        m_device->waitForIdle();\n"
         "        hp_dump_frame(str::format(\"back buffer frame \", s_probeFrame).c_str(),\n"
         "          reinterpret_cast<const uint8_t*>(rb->mapPtr(0)), se.width, se.height);\n"
+        "        // The engine draws into its own surfaces first; without their content we cannot tell\n"
+        "        // 'engine draws nothing' from 'composite into the back buffer is dropped'.\n"
+        "        if (g_hpSmallRtImage != nullptr) {\n"
+        "          Rc<DxvkImage> si = reinterpret_cast<DxvkImage*>(g_hpSmallRtImage);\n"
+        "          VkExtent3D sse = si->info().extent;\n"
+        "          if (sse.width && sse.height && sse.width <= 4096 && sse.height <= 4096) {\n"
+        "            DxvkBufferCreateInfo bi2 = bi;\n"
+        "            bi2.size = VkDeviceSize(sse.width) * sse.height * 4;\n"
+        "            auto rb2 = m_device->createBuffer(bi2,\n"
+        "              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);\n"
+        "            m_context->beginRecording(m_device->createCommandList());\n"
+        "            m_context->copyImageToBuffer(rb2, 0, 16, 16, si,\n"
+        "              VkImageSubresourceLayers { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },\n"
+        "              VkOffset3D { 0, 0, 0 }, sse);\n"
+        "            m_device->submitCommandList(m_context->endRecording(), VK_NULL_HANDLE, VK_NULL_HANDLE);\n"
+        "            m_device->waitForIdle();\n"
+        "            hp_dump_frame(str::format(\"engine surface frame \", s_probeFrame).c_str(),\n"
+        "              reinterpret_cast<const uint8_t*>(rb2->mapPtr(0)), sse.width, sse.height);\n"
+        "          }\n"
+        "        }\n"
         "      }\n"
         "#endif\n"
         "      // Resolve back buffer if it is multisampled. We\n")
@@ -1171,6 +1191,7 @@ replace(DW, '#include "dxvk_context.h"\n',
         '#ifdef __ANDROID__\n'
         'extern "C" void w64_log(const char* fmt, ...);\n'
         'extern "C" void* g_hpBackbufferImage;\n'
+        'void* g_hpSmallRtImage = nullptr;\n'
         'namespace dxvk {\n'
         'static inline bool hp_is_backbuffer(const Rc<DxvkImageView>& v) {\n'
         '  return v.ptr() && g_hpBackbufferImage\n'
@@ -1180,6 +1201,7 @@ replace(DW, '#include "dxvk_context.h"\n',
         '  return i.ptr() && g_hpBackbufferImage\n'
         '      && i.ptr() == reinterpret_cast<DxvkImage*>(g_hpBackbufferImage);\n'
         '}\n'
+        'static Rc<DxvkImageView> g_hpSmallRtView;\n'
         'static void hp_note_image_write(const char* what, const Rc<DxvkImage>& img) {\n'
         '  if (hp_is_backbuffer_image(img)) {\n'
         '    static int s_n = 0;\n'
@@ -1205,6 +1227,7 @@ replace("src/d3d11/d3d11_swapchain.cpp",
         '\n'
         '#ifdef __ANDROID__\n'
         'extern "C" void* g_hpBackbufferImage;\n'
+        'extern void* g_hpSmallRtImage;\n'
         '#endif\n', 1)
 
 # RT binding of the back buffer
@@ -1214,6 +1237,13 @@ replace(DW, "    // Set up default render pass ops\n    m_state.om.renderTargets
         "    if (getenv(\"HP_DRAW_PROBE\") && hp_is_backbuffer(targets.color[0].view)) {\n"
         "      static int s_bind = 0;\n"
         "      if (s_bind < 5) { s_bind++; w64_log(\"[draw] back buffer bound as render target\"); }\n"
+        "    }\n"
+        "    if (targets.color[0].view.ptr() && !hp_is_backbuffer(targets.color[0].view)) {\n"
+        "      auto hpInfo = targets.color[0].view->imageInfo();\n"
+        "      if (hpInfo.extent.width <= 1024 && hpInfo.extent.height <= 1024) {\n"
+        "        g_hpSmallRtView = targets.color[0].view;  // keeps the image alive for the probe\n"
+        "        g_hpSmallRtImage = targets.color[0].view->image().ptr();\n"
+        "      }\n"
         "    }\n"
         "#endif\n")
 
@@ -1265,6 +1295,17 @@ replace(SW_PRE, "      m_blitter->presentImage(m_context.ptr(),\n        m_image
         "          VkExtent3D { info.imageExtent.width, info.imageExtent.height, 1 },\n"
         "          VK_IMAGE_ASPECT_COLOR_BIT, clear);\n"
         "      } else {\n"
+        "      static const bool s_fillSrc = getenv(\"HP_PRESENT_SRC_FILL\") != nullptr;\n"
+        "      if (s_fillSrc) {\n"
+        "        static int s_fill = 0;\n"
+        "        if (s_fill++ < 3)\n"
+        "          Logger::warn(\"hp: HP_PRESENT_SRC_FILL active - game frame painted green before the blit\");\n"
+        "        VkClearValue gc;\n"
+        "        gc.color = { { 0.0f, 1.0f, 0.0f, 1.0f } };\n"
+        "        VkExtent3D ge = m_swapImageView->image()->info().extent;\n"
+        "        m_context->clearImageView(m_swapImageView, VkOffset3D(), ge,\n"
+        "          VK_IMAGE_ASPECT_COLOR_BIT, gc);\n"
+        "      }\n"
         "      m_blitter->presentImage(m_context.ptr(),\n        m_imageViews.at(imageIndex), VkRect2D(),\n"
         "        m_swapImageView, VkRect2D());\n"
         "      }\n")

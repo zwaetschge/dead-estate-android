@@ -266,3 +266,26 @@ with `CopyResource`/`StretchRect` (a copy, not a draw), the probe would stay sil
 reason. v0.3.3 adds `hp_note_image_write()` to `DxvkContext::copyImage`, `blitImage` and
 `resolveImage`, so any image write into the back buffer is logged as
 `[draw] <op> writes the back buffer`.
+
+### v0.3.4 — engine surface probe + green source fill (issue #1/#2)
+
+v0.3.3 log from the TECNO (Mali-G57 MC2) settled one thing and opened a second:
+```
+[draw] back buffer bound as render target
+[draw] #3 6 verts topo 3 rt 995x560 vp 995x-560@0,560 vs 1 fs 1
+[draw] draw into the back buffer
+[dxvk] hp: back buffer frame 601 1280x560: non-black 0/11200 maxRGB 0,0,0 maxA 0
+[dxvk] hp: engine frame 601: draw calls 7051 render passes 6666 ... presents 600
+```
+The engine *does* render into the D3D11 back buffer (bound + drawn, sane state), the present path
+runs, and the image still reads all-zero. Meanwhile the magenta test pattern (a Vulkan
+`clearImageView`, no shader) always reaches the panel. So either the shader-based present blit does
+not run on this GPU, or the engine's own pixels never exist.
+
+v0.3.4 splits those two:
+- `Test pattern 2` (launcher) / `HP_PRESENT_SRC_FILL`: clear the game frame green, then present with
+  the normal DXVK blit. Green on screen => the blit works and the engine's pixels are missing; still
+  black => the blit itself is broken on Mali.
+- the content probe now also dumps `engine surface frame N WxH` - the last non-swap-chain render
+  target the engine bound (kept alive via an `Rc` in `DxvkContext`) - so we can see whether the
+  game's 480x270 surface ever gets pixels.

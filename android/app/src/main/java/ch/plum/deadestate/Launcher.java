@@ -153,6 +153,25 @@ public class Launcher extends Activity {
         });
         col.addView(testPattern);
 
+        // Second stage: keep the normal present path but paint the game frame green, which tells a
+        // broken DXVK present blit (still black) from missing engine pixels (green).
+        CheckBox fillSrc = new CheckBox(this);
+        fillSrc.setText(getString(R.string.chk_test_pattern_src));
+        fillSrc.setTextColor(Color.rgb(238, 234, 244));
+        fillSrc.setPadding(dp(4), dp(6), 0, 0);
+        File fillFlag = new File(userDir(this), "test_pattern_src");
+        fillSrc.setChecked(fillFlag.isFile());
+        fillSrc.setOnCheckedChangeListener((v, on) -> {
+            try {
+                if (on) new File(userDir(this), "test_pattern_src").createNewFile();
+                else //noinspection ResultOfMethodCallIgnored
+                    new File(userDir(this), "test_pattern_src").delete();
+            } catch (Exception e) {
+                toast(getString(R.string.log_export_failed, String.valueOf(e.getMessage())));
+            }
+        });
+        col.addView(fillSrc);
+
         // ---- Vulkan driver: Auto | System | Custom (<imported driver>) ----
         TextView drvTitle = new TextView(this);
         drvTitle.setText(R.string.vk_driver);
