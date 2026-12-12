@@ -289,3 +289,19 @@ v0.3.4 splits those two:
 - the content probe now also dumps `engine surface frame N WxH` - the last non-swap-chain render
   target the engine bound (kept alive via an `Rc` in `DxvkContext`) - so we can see whether the
   game's 480x270 surface ever gets pixels.
+
+### v0.3.5 — the engine surface is empty too; classify the present path
+
+v0.3.4 log (SM-A075M, Mali-G57 MC2, `Test pattern 2` = green source fill, screen stayed black):
+```
+[dxvk] hp: back buffer frame 601 1280x576: non-black 0/11520 maxRGB 0,0,0 maxA 0
+[dxvk] hp: engine surface frame 601 1024x576: non-black 0/9216 maxRGB 0,0,0 maxA 0
+[dxvk] hp: engine surface frame 1 480x270: non-black 0/2040 maxRGB 0,0,0 maxA 0
+```
+So it is not the present path and not the composite: **the engine's own render targets never receive a single pixel** either, while a plain Vulkan clear (magenta test pattern) always reaches the panel. Thousands of draws are emitted with valid state; nothing rasterises.
+
+v0.3.5 classifies the present stage from the screen alone (`Test pattern 2`, mode 3):
+destination cleared magenta, source cleared green, then `vkCmdBlitImage` (no shader, no descriptors):
+- magenta left  -> the blit never runs,
+- green         -> hardware blit works, the shader/descriptor path is what fails,
+- black         -> the blit runs and reads zeros.

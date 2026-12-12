@@ -297,10 +297,10 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
            own pixels are missing; still black => the blit itself is broken on this GPU. */
         snprintf(flag, sizeof flag, "%s/test_pattern_src", w64_userdir);
         if (access(flag, F_OK) == 0) {
-            setenv("HP_PRESENT_SRC_FILL", "1", 1);
+            setenv("HP_PRESENT_SRC_FILL", "3", 1);
             setenv("HP_BACKBUFFER_PROBE", "1", 1);
             setenv("HP_DRAW_PROBE", "1", 1);
-            w64_log("[android] source fill enabled (user/test_pattern_src)");
+            w64_log("[android] present test 2 enabled: magenta destination + green source, vkCmdBlitImage present (user/test_pattern_src)");
         }
     }
     snprintf(logp, sizeof logp, "%s/runtime.log", w64_userdir);
