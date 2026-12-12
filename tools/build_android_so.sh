@@ -18,4 +18,8 @@ mkdir -p "$J"
 S="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
 "$S" --strip-unneeded -o "$J/libmain.so" "$BD/libmain.so"
 "$S" --strip-unneeded -o "$J/libSDL3.so" "$(find "$BD" -name libSDL3.so | head -1)"
+# llvm-strip keeps the original program headers, but fail loudly here rather than at APK time if a
+# toolchain change ever drops the 16 KiB page size again (see tools/check_elf_16k.py).
+python3 "$ROOT/tools/check_elf_16k.py" "$J/libmain.so" "$J/libSDL3.so" >/dev/null || {
+  python3 "$ROOT/tools/check_elf_16k.py" "$J/libmain.so" "$J/libSDL3.so"; exit 1; }
 ls -lh "$J"

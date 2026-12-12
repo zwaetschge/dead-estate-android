@@ -305,3 +305,31 @@ destination cleared magenta, source cleared green, then `vkCmdBlitImage` (no sha
 - magenta left  -> the blit never runs,
 - green         -> hardware blit works, the shader/descriptor path is what fails,
 - black         -> the blit runs and reads zeros.
+
+## 16 KiB page alignment for *all* shared libraries (v0.3.6 source fix)
+
+Independent APK inspection of the released v0.3.5 asset found `lib/arm64-v8a/libSDL3.so` built with
+`p_align=4096` and two `PT_LOAD` segments whose `p_offset - p_vaddr` was not 0 mod 16384 (12288 and
+8192), i.e. the library could not be mapped on an Android 15/16 device with 16 KiB pages.
+`libmain.so` was correct. `zipalign -P 16` did not catch it: it only checks the start offset of an
+*uncompressed* `.so` in the archive, and both libraries are compressed.
+
+Cause: the 16 KiB link flag was a per-target option on `main`
+(`target_link_options(main PRIVATE "-Wl,-z,max-page-size=16384")`), so the SDL3 shared library built
+by the `third_party/SDL3-3.2.12` sub-project kept the NDK default of 4 KiB.
+
+Fix: `android/native/CMakeLists.txt` now sets `HP_PAGE_LINK_FLAGS` as a global link option
+(`CMAKE_SHARED/MODULE/EXE_LINKER_FLAGS` + `add_link_options`) before any `add_subdirectory`, so every
+shared object in the tree is 16 KiB aligned.
+
+Gate: new `tools/check_elf_16k.py` parses the program headers of every `.so` (from an APK or a bare
+ELF), requires `p_align >= 16384` and `p_offset % 16384 == p_vaddr % 16384`, and is called from
+`tools/build.sh` after signing (hard failure) and from `tools/build_android_so.sh` right after
+`llvm-strip`.
+
+Verified locally (v0.3.6 / versionCode 18, not released):
+```
+lib/arm64-v8a/libSDL3.so: PT_LOAD p_align=16384 ok ok ok
+lib/arm64-v8a/libmain.so: PT_LOAD p_align=16384 ok ok ok
+16 KiB ELF check: 2 libraries, 0 problem(s)
+```

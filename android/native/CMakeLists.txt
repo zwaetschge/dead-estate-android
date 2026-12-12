@@ -7,6 +7,16 @@ option(W64_LAZY_JIT "Clean-room on-device Cranelift ARM64 JIT (zero lifted game 
 set(DXVK_SOURCE "${ROOT}/build/dxvk-src" CACHE PATH "DXVK prepared by gfx/dxvk/prepare.py + shaders.py")
 set(DE_JIT_LIB "${ROOT}/jit/target/aarch64-linux-android/release/libdejit.a" CACHE FILEPATH "Cranelift ARM64 static library for Lazy JIT")
 
+# Android 15/16 devices with 16 KiB pages require every PT_LOAD of every shared library to be
+# 16 KiB aligned (p_align >= 16384 and congruent offsets); a 4 KiB-aligned library fails to load
+# with "empty/missing DT_HASH" / SIGSEGV. This must be a global linker option, not a per-target
+# one: libmain.so had it, libSDL3.so (built by the SDL sub-project) did not.
+set(HP_PAGE_LINK_FLAGS "-Wl,-z,max-page-size=16384")
+set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} ${HP_PAGE_LINK_FLAGS}")
+set(CMAKE_MODULE_LINKER_FLAGS "${CMAKE_MODULE_LINKER_FLAGS} ${HP_PAGE_LINK_FLAGS}")
+set(CMAKE_EXE_LINKER_FLAGS    "${CMAKE_EXE_LINKER_FLAGS} ${HP_PAGE_LINK_FLAGS}")
+add_link_options(${HP_PAGE_LINK_FLAGS})
+
 # SDL3 (shared: SDLActivity loads libSDL3.so itself)
 set(SDL_SHARED ON CACHE BOOL "" FORCE)
 set(SDL_STATIC OFF CACHE BOOL "" FORCE)
@@ -32,5 +42,6 @@ target_link_libraries(main PRIVATE SDL3::SDL3-shared hp_dxvk vulkan log android 
 if(W64_LAZY_JIT)
   target_link_libraries(main PRIVATE "${DE_JIT_LIB}" dl)
 endif()
-target_link_options(main PRIVATE "-Wl,-z,max-page-size=16384")
+# (16 KiB page size is set globally above; kept per-target for clarity)
+target_link_options(main PRIVATE ${HP_PAGE_LINK_FLAGS})
 set_target_properties(main PROPERTIES LINKER_LANGUAGE CXX)

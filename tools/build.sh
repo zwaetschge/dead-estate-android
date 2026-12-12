@@ -101,6 +101,10 @@ ALIGNED="out/.aligned-$VER.apk"
   --v4-signing-enabled false --out "$OUT" "$ALIGNED"
 rm -f "$ALIGNED" "$OUT.idsig"
 "$BT/zipalign" -c -P 16 4 "$OUT" >/dev/null && echo "16 KiB alignment: OK"
+# zipalign only sees the start offset of an *uncompressed* .so, and our libraries are compressed,
+# so it cannot catch a 4 KiB-aligned ELF. Check the program headers of every library in the APK:
+# a single 4 KiB-aligned PT_LOAD makes the APK unloadable on Android 15/16 16-KiB-page devices.
+python3 tools/check_elf_16k.py "$OUT" || { echo "ERROR: 16 KiB ELF alignment failed (see above)" >&2; exit 1; }
 ls -lh "$OUT"
 sha256sum "$OUT"
 echo "done. Install with: adb install -r $OUT"
