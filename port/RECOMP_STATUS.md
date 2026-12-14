@@ -333,3 +333,33 @@ lib/arm64-v8a/libSDL3.so: PT_LOAD p_align=16384 ok ok ok
 lib/arm64-v8a/libmain.so: PT_LOAD p_align=16384 ok ok ok
 16 KiB ELF check: 2 libraries, 0 problem(s)
 ```
+
+## v0.3.6 diagnostic: synchronous readback verdict (issue #1/#2)
+
+Both Mali-G57 reporters ran v0.3.5 with "Test pattern 2" and reported a magenta screen
+(@pureeuphony: "flashes of magenta accompanied by the in-game audio", @sussyidk: "the screen is
+flickering in magenta"). In that mode the swap chain image is cleared magenta, the D3D11 back buffer
+cleared green and then copied with `vkCmdBlitImage`; magenta on screen therefore means no green
+reached the swap chain image. Two explanations remain: writes to DXVK-allocated images never land,
+or the hardware blit is a no-op on this driver. The existing "presented image" probe could not
+answer it (it reads the staging buffer from the next frame, unsynchronised).
+
+Mode 5 replaces the colour guessing with three synchronous readbacks in one submission (clear swap
+chain image -> copy, clear back buffer -> copy, `vkCmdBlitImage` -> copy), each dumped as
+`hp: mode5 ...` lines, and then paints the *verdict* as a steady colour on the panel (present blit
+skipped):
+
+| panel | meaning |
+|-------|---------|
+| white | all three landed: clears and hardware blit work |
+| cyan | clears land, the hardware blit does not |
+| red | the back buffer clear does not land |
+| yellow | reading the swap chain image back returns nothing |
+
+Also added: `hp: mode5 dst ... samples N fmt F | src ... samples N fmt F` (to rule MSAA readback
+artefacts in or out), `[draw] back buffer is WxH samples N fmt F`, and `emitted/skipped` draw
+counters in the `hp: engine frame` line (to check whether DXVK's async pipeline compiler is still
+skipping draws at frame 601/900 - the per-draw log was capped at 10).
+
+Build v0.3.6 / versionCode 18 also contains the 16 KiB page alignment fix for libSDL3.so and the
+`tools/check_elf_16k.py` gate.

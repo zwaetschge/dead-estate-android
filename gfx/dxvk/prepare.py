@@ -1050,7 +1050,8 @@ replace(SW_PRE2, "      // Resolve back buffer if it is multisampled. We\n",
         "          sc.getCtr(DxvkStatCounter::CmdDrawCalls), \" render passes \",\n"
         "          sc.getCtr(DxvkStatCounter::CmdRenderPassCount), \" gfx pipelines \",\n"
         "          sc.getCtr(DxvkStatCounter::PipeCountGraphics), \" presents \",\n"
-        "          sc.getCtr(DxvkStatCounter::QueuePresentCount)));\n"
+        "          sc.getCtr(DxvkStatCounter::QueuePresentCount), \" emitted \",\n"
+        "          g_hpDrawsEmitted, \" skipped \", g_hpDrawsSkipped));\n"
         "\n"
         "        VkExtent3D se = m_swapImageView->image()->info().extent;\n"
         "        DxvkBufferCreateInfo bi;\n"
@@ -1176,7 +1177,10 @@ replace(DC, "    if (this->commitGraphicsState<false, false>()) {\n"
         "      m_cmd->cmdDraw(\n"
         "        vertexCount, instanceCount,\n"
         "        firstVertex, firstInstance);\n"
-        "    }\n")
+        "    }\n"
+        "#ifdef __ANDROID__\n"
+        "    if (hpEmitted) g_hpDrawsEmitted++; else g_hpDrawsSkipped++;\n"
+        "#endif\n")
 
 # ---- Back buffer write probe (HP_DRAW_PROBE) --------------------------------------------------
 # 0.3.1 shows the guest drawing into 480x270 and 1024x576 render targets while the 1280x576 D3D11
@@ -1200,6 +1204,8 @@ replace(DW, '#include "dxvk_context.h"\n',
         '  return i.ptr() && g_hpBackbufferImage\n'
         '      && i.ptr() == reinterpret_cast<DxvkImage*>(g_hpBackbufferImage);\n'
         '}\n'
+        'extern "C" uint64_t g_hpDrawsEmitted = 0;\n'
+        'extern "C" uint64_t g_hpDrawsSkipped = 0;\n'
         'static Rc<DxvkImageView> g_hpSmallRtView;\n'
         'static void hp_note_image_write(const char* what, const Rc<DxvkImage>& img) {\n'
         '  if (hp_is_backbuffer_image(img)) {\n'
@@ -1216,8 +1222,9 @@ replace("src/d3d11/d3d11_swapchain.cpp",
         "    m_swapImage = GetCommonTexture(m_backBuffer)->GetImage();\n"
         "#ifdef __ANDROID__\n"
         "    g_hpBackbufferImage = m_swapImage.ptr();\n"
-        "    w64_log(\"[draw] back buffer is %ux%u (created and cleared to 0,0,0,0)\",\n"
-        "      m_swapImage->info().extent.width, m_swapImage->info().extent.height);\n"
+        "    w64_log(\"[draw] back buffer is %ux%u samples %u fmt %d (created and cleared to 0,0,0,0)\",\n"
+        "      m_swapImage->info().extent.width, m_swapImage->info().extent.height,\n"
+        "      unsigned(m_swapImage->info().sampleCount), int(m_swapImage->info().format));\n"
         "#endif\n")
 
 replace("src/d3d11/d3d11_swapchain.cpp",
@@ -1227,6 +1234,8 @@ replace("src/d3d11/d3d11_swapchain.cpp",
         '#ifdef __ANDROID__\n'
         'extern "C" void* g_hpBackbufferImage;\n'
         'extern void* g_hpSmallRtImage;\n'
+        'extern "C" uint64_t g_hpDrawsEmitted;\n'
+        'extern "C" uint64_t g_hpDrawsSkipped;\n'
         '#endif\n', 1)
 
 # RT binding of the back buffer
@@ -1293,6 +1302,80 @@ replace(SW_PRE, "      m_blitter->presentImage(m_context.ptr(),\n        m_image
         "        m_context->clearImageView(m_imageViews.at(imageIndex), VkOffset3D(),\n"
         "          VkExtent3D { info.imageExtent.width, info.imageExtent.height, 1 },\n"
         "          VK_IMAGE_ASPECT_COLOR_BIT, clear);\n"
+        "      } else if (getenv(\"HP_PRESENT_SRC_FILL\") && atoi(getenv(\"HP_PRESENT_SRC_FILL\")) >= 5) {\n"
+        "      // Mode 5 (issue #1/#2): does ANY write to a DXVK-allocated image land? Clears the swap\n"
+        "      // chain image magenta, the D3D11 back buffer green, reads both back synchronously (wait\n"
+        "      // for idle), then hardware-blits back buffer -> swap chain image and reads the\n"
+        "      // destination again. The panel then shows the verdict as a steady colour (blitter\n"
+        "      // skipped): white = all three landed, cyan = clears land but the hw blit does not,\n"
+        "      // red = the back buffer clear does not land, yellow = swap chain readback broken.\n"
+        "      static int s_m5Frame = 0;\n"
+        "      static bool s_m5Done = false;\n"
+        "      static VkClearValue s_m5Color = { };\n"
+        "      s_m5Frame++;\n"
+        "      if (!s_m5Done && s_m5Frame >= 30) {\n"
+        "        Rc<DxvkImage> dstImg = m_imageViews.at(imageIndex)->image();\n"
+        "        Rc<DxvkImage> srcImg = m_swapImageView->image();\n"
+        "        VkExtent3D de = dstImg->info().extent;\n"
+        "        VkExtent3D se = srcImg->info().extent;\n"
+        "        DxvkBufferCreateInfo bi;\n"
+        "        bi.usage  = VK_BUFFER_USAGE_TRANSFER_DST_BIT;\n"
+        "        bi.stages = VK_PIPELINE_STAGE_TRANSFER_BIT;\n"
+        "        bi.access = VK_ACCESS_TRANSFER_WRITE_BIT;\n"
+        "        bi.size   = VkDeviceSize(de.width) * de.height * 4;\n"
+        "        auto rb1 = m_device->createBuffer(bi, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);\n"
+        "        bi.size   = VkDeviceSize(se.width) * se.height * 4;\n"
+        "        auto rb2 = m_device->createBuffer(bi, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);\n"
+        "        bi.size   = VkDeviceSize(de.width) * de.height * 4;\n"
+        "        auto rb3 = m_device->createBuffer(bi, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);\n"
+        "        Logger::warn(str::format(\"hp: mode5 dst \", de.width, \"x\", de.height,\n"
+        "          \" samples \", uint32_t(dstImg->info().sampleCount), \" fmt \", uint32_t(dstImg->info().format),\n"
+        "          \" | src \", se.width, \"x\", se.height, \" samples \", uint32_t(srcImg->info().sampleCount),\n"
+        "          \" fmt \", uint32_t(srcImg->info().format)));\n"
+        "        VkClearValue mc; mc.color = { { 1.0f, 0.0f, 1.0f, 1.0f } };\n"
+        "        VkClearValue gc; gc.color = { { 0.0f, 1.0f, 0.0f, 1.0f } };\n"
+        "        VkImageSubresourceLayers sl = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };\n"
+        "        m_context->clearImageView(m_imageViews.at(imageIndex), VkOffset3D(), de,\n"
+        "          VK_IMAGE_ASPECT_COLOR_BIT, mc);\n"
+        "        m_context->copyImageToBuffer(rb1, 0, 16, 16, dstImg, sl, VkOffset3D { 0, 0, 0 }, de);\n"
+        "        m_context->clearImageView(m_swapImageView, VkOffset3D(), se,\n"
+        "          VK_IMAGE_ASPECT_COLOR_BIT, gc);\n"
+        "        m_context->copyImageToBuffer(rb2, 0, 16, 16, srcImg, sl, VkOffset3D { 0, 0, 0 }, se);\n"
+        "        VkImageBlit blit = { };\n"
+        "        blit.srcSubresource = sl;\n"
+        "        blit.srcOffsets[0] = { 0, 0, 0 };\n"
+        "        blit.srcOffsets[1] = { int32_t(se.width), int32_t(se.height), 1 };\n"
+        "        blit.dstSubresource = sl;\n"
+        "        blit.dstOffsets[0] = { 0, 0, 0 };\n"
+        "        blit.dstOffsets[1] = { int32_t(de.width), int32_t(de.height), 1 };\n"
+        "        VkComponentMapping idMap = { VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,\n"
+        "          VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY };\n"
+        "        m_context->blitImage(dstImg, idMap, srcImg, idMap, blit, VK_FILTER_NEAREST);\n"
+        "        m_context->copyImageToBuffer(rb3, 0, 16, 16, dstImg, sl, VkOffset3D { 0, 0, 0 }, de);\n"
+        "        m_device->submitCommandList(m_context->endRecording(), VK_NULL_HANDLE, VK_NULL_HANDLE);\n"
+        "        m_device->waitForIdle();\n"
+        "        const uint8_t* p1 = reinterpret_cast<const uint8_t*>(rb1->mapPtr(0));\n"
+        "        const uint8_t* p2 = reinterpret_cast<const uint8_t*>(rb2->mapPtr(0));\n"
+        "        const uint8_t* p3 = reinterpret_cast<const uint8_t*>(rb3->mapPtr(0));\n"
+        "        hp_dump_frame(\"mode5 dst after clear\", p1, de.width, de.height);\n"
+        "        hp_dump_frame(\"mode5 src after clear\", p2, se.width, se.height);\n"
+        "        hp_dump_frame(\"mode5 dst after blit\", p3, de.width, de.height);\n"
+        "        bool ok1 = p1[2] > 200 && p1[0] > 200 && p1[1] < 50;\n"
+        "        bool ok2 = p2[1] > 200 && p2[2] < 50 && p2[0] < 50;\n"
+        "        bool ok3 = p3[1] > 200 && p3[2] < 50;\n"
+        "        const char* verdict = !ok1 ? \"yellow\" : !ok2 ? \"red\" : !ok3 ? \"cyan\" : \"white\";\n"
+        "        Logger::warn(str::format(\"hp: mode5 verdict \", verdict, \" (dst clear \", int(ok1),\n"
+        "          \" src clear \", int(ok2), \" hw blit \", int(ok3), \")\"));\n"
+        "        if (!ok1)      s_m5Color.color = { { 1.0f, 1.0f, 0.0f, 1.0f } };\n"
+        "        else if (!ok2) s_m5Color.color = { { 1.0f, 0.0f, 0.0f, 1.0f } };\n"
+        "        else if (!ok3) s_m5Color.color = { { 0.0f, 1.0f, 1.0f, 1.0f } };\n"
+        "        else           s_m5Color.color = { { 1.0f, 1.0f, 1.0f, 1.0f } };\n"
+        "        s_m5Done = true;\n"
+        "        m_context->beginRecording(m_device->createCommandList());\n"
+        "      }\n"
+        "      m_context->clearImageView(m_imageViews.at(imageIndex), VkOffset3D(),\n"
+        "        VkExtent3D { info.imageExtent.width, info.imageExtent.height, 1 },\n"
+        "        VK_IMAGE_ASPECT_COLOR_BIT, s_m5Color);\n"
         "      } else {\n"
         "      // Present-stage classification (issue #1/#2). Mode 1: green source only. Mode 2: paint\n"
         "      // the destination magenta as well, so the screen alone tells what the blit did -\n"

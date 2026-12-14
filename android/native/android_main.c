@@ -292,15 +292,17 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
             setenv("HP_DRAW_PROBE", "1", 1);
             w64_log("[android] test pattern enabled (user/test_pattern)");
         }
-        /* Second stage of the black-screen diagnosis: keep the real present path but paint the
-           game frame green first. Green on screen => the DXVK present blit works and the engine's
-           own pixels are missing; still black => the blit itself is broken on this GPU. */
+        /* Second stage of the black-screen diagnosis: the game frame is replaced by a steady
+           verdict colour computed from three synchronous readbacks (swap chain image clear, back
+           buffer clear, hardware blit back buffer -> swap chain image): white = all three land,
+           cyan = clears land but the hardware blit does not, red = the back buffer clear does not
+           land, yellow = swap chain readback broken. */
         snprintf(flag, sizeof flag, "%s/test_pattern_src", w64_userdir);
         if (access(flag, F_OK) == 0) {
-            setenv("HP_PRESENT_SRC_FILL", "3", 1);
+            setenv("HP_PRESENT_SRC_FILL", "5", 1);
             setenv("HP_BACKBUFFER_PROBE", "1", 1);
             setenv("HP_DRAW_PROBE", "1", 1);
-            w64_log("[android] present test 2 enabled: magenta destination + green source, vkCmdBlitImage present (user/test_pattern_src)");
+            w64_log("[android] present test 2 enabled: verdict colour (white/cyan/red/yellow) from synchronous readbacks (user/test_pattern_src)");
         }
     }
     snprintf(logp, sizeof logp, "%s/runtime.log", w64_userdir);
